@@ -1,8 +1,8 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import Anthropic from '@anthropic-ai/sdk';
-import { connectDB } from '../lib/mongodb.js';
-import { getUser } from '../lib/auth.js';
-import { setCors } from '../lib/cors.js';
+import { connectDB } from '../_lib/mongodb.js';
+import { getUser } from '../_lib/auth.js';
+import { setCors } from '../_lib/cors.js';
 import ChatMessage from '../_models/ChatMessage.js';
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });

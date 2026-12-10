@@ -1,8 +1,8 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import bcrypt from 'bcryptjs';
-import { connectDB } from '../lib/mongodb.js';
-import { signToken } from '../lib/auth.js';
-import { setCors } from '../lib/cors.js';
+import { connectDB } from '../_lib/mongodb.js';
+import { signToken } from '../_lib/auth.js';
+import { setCors } from '../_lib/cors.js';
 import User from '../_models/User.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {

@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { connectDB } from '../lib/mongodb.js';
-import { setCors } from '../lib/cors.js';
+import { connectDB } from '../_lib/mongodb.js';
+import { setCors } from '../_lib/cors.js';
 import Dentist from '../_models/Dentist.js';
 
 function fmt(d: any) {
