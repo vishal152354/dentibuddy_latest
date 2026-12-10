@@ -4,7 +4,6 @@ import cors from 'cors';
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import Anthropic from '@anthropic-ai/sdk';
 
 // ── Schemas (inline to avoid ESM/CJS boundary issues) ────────────────────────
 const UserSchema = new mongoose.Schema(
@@ -501,7 +500,7 @@ app.get('/api/dentists/:id/reviews', async (req, res) => {
 
 // A patient submits (or updates) their rating for a dentist they've visited.
 app.post('/api/dentists/:id/reviews', requireAuth, requireRole('patient'), async (req, res) => {
-  const dentistId = req.params.id;
+  const dentistId = String(req.params.id);
   const { rating, comment } = req.body ?? {};
   const num = Number(rating);
   if (!Number.isInteger(num) || num < 1 || num > 5) {
@@ -1360,7 +1359,7 @@ async function callOpenRouter(messages: OpenRouterMessage[], maxTokens: number):
     const text = await response.text().catch(() => '');
     throw new Error(`OpenRouter error (${response.status}): ${text.slice(0, 300)}`);
   }
-  const data = await response.json();
+  const data: any = await response.json();
   return data.choices?.[0]?.message?.content ?? '';
 }
 
@@ -1539,7 +1538,11 @@ const DEMO_USERS = [
   { email: 'patient@dentibuddy.com', password: 'patient123', full_name: 'Demo Patient', role: 'patient' },
 ];
 
-app.post('/api/seed', async (_req, res) => {
+app.post('/api/seed', async (req, res) => {
+  const seedSecret = req.headers['x-seed-secret'];
+  if (seedSecret !== process.env.SEED_SECRET && process.env.NODE_ENV === 'production') {
+    res.status(403).json({ error: 'Forbidden' }); return;
+  }
   try {
     // Note: we no longer seed fake dentists — the directory only shows real website signups.
     const tipCount = await Tip.countDocuments();
@@ -1585,12 +1588,18 @@ app.post('/api/seed', async (_req, res) => {
 });
 
 // ── Start ─────────────────────────────────────────────────────────────────────
-app.listen(PORT, () => {
-  console.log(`\n🚀  API server → http://localhost:${PORT}`);
-  console.log(`    Seed sample data: POST http://localhost:${PORT}/api/seed\n`);
-});
+// Vercel imports `app` as a request handler for its serverless function (api/[...path].ts)
+// instead of running this file directly, so only bind a port outside that environment.
+if (!process.env.VERCEL) {
+  app.listen(PORT, () => {
+    console.log(`\n🚀  API server → http://localhost:${PORT}`);
+    console.log(`    Seed sample data: POST http://localhost:${PORT}/api/seed\n`);
+  });
+}
 
 connectDB().catch((err) => {
   console.error('\n❌  MongoDB connection failed:', err.message);
   console.error('    Fix: update MONGODB_URI password in .env and whitelist your IP in Atlas\n');
 });
+
+export default app;
