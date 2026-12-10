@@ -2,11 +2,11 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist/client",
   "rewrites": [
-    { "source": "/api/(.*)", "destination": "/api/$1" },
+    { "source": "/api/(.*)", "destination": "/api/index" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ],
   "functions": {
-    "api/[...path].ts": {
+    "api/index.ts": {
       "excludeFiles": "node_modules/onnxruntime-node/bin/napi-v6/{darwin,win32}/**"
     }
   }
