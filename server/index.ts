@@ -981,6 +981,39 @@ app.post('/api/chat', async (req, res) => {
   }
 });
 
+// ── REPORT / X-RAY EXPLAINER ──────────────────────────────────────────────────
+// A parent photographs a printed dentist note or an X-ray print/screen and Buddy explains it
+// in plain language. Stateless like /api/chat (nothing is persisted); uses the same OpenRouter
+// vision model as the alignment check above, defined further up this file.
+app.post('/api/report-explainer', requireAuth, async (req, res) => {
+  if (!OPENROUTER_API_KEY) {
+    res.status(503).json({ error: 'The report explainer is not configured on this server. Set OPENROUTER_API_KEY.' });
+    return;
+  }
+
+  const { image, question } = req.body ?? {};
+  const match = typeof image === 'string' && image.match(/^data:image\/(jpeg|png|webp);base64,(.+)$/);
+  if (!match) { res.status(400).json({ error: 'A JPEG, PNG or WebP photo is required' }); return; }
+
+  try {
+    const reply = await callOpenRouterVision(
+      "You are Buddy, a friendly pediatric dental assistant. A parent has photographed a dentist's note, " +
+        'report or X-ray and wants it explained in plain, warm language a non-expert can follow. ' +
+        'Translate any dental jargon or shorthand, summarise what it says, and note anything that sounds ' +
+        "like it needs follow-up. Never give a diagnosis of your own from an X-ray, and always suggest the " +
+        "parent ask their dentist to confirm specifics. If the photo isn't a dental document, X-ray or " +
+        "report, say so plainly instead of guessing. Keep it concise.",
+      typeof question === 'string' && question.trim() ? question.trim() : 'Please explain this dental report/X-ray.',
+      image,
+      600
+    );
+    res.json({ reply: reply || "I couldn't read this photo clearly. Try a sharper, well-lit shot of the document." });
+  } catch (err: any) {
+    console.error('Report explainer error:', err.message);
+    res.status(502).json({ error: 'Could not reach the explainer service. Please try again shortly.' });
+  }
+});
+
 // ── VISIT REMINDERS & NOTIFICATIONS ───────────────────────────────────────────
 // Appointments store a local date ("2026-10-09") and time ("10:00") with no timezone,
 // so they are interpreted in APP_TIMEZONE. A scheduler notifies the parent and the
@@ -1236,6 +1269,8 @@ const TeethCheckSchema = new mongoose.Schema(
     symptoms: { type: [String], default: [] },
     reasons: { type: [String], default: [] },
     inference_ms: { type: Number, default: null },
+    alignment_label: { type: String, default: null },
+    alignment_confidence: { type: Number, default: null },
   },
   { timestamps: true }
 );
@@ -1253,7 +1288,28 @@ const SYMPTOMS: Record<string, { label: string; short: string; level: 'emergency
 };
 
 // Below this the model is close to a coin-flip, so the parent is asked for a clearer photo
-const TEETH_LOW_CONFIDENCE = 0.65;
+// Raised from 0.65: the underlying model is a generic "good/bad teeth" classifier that reacts
+// to framing and lighting as much as to actual dental signs, so borderline calls should be
+// treated as inconclusive (not "normal") rather than trusted at face value.
+const TEETH_LOW_CONFIDENCE = 0.75;
+
+// Photo-quality gate, run before the model ever sees the image: a dark, overexposed or
+// low-detail photo (blurry, or mostly flat background) is exactly the kind of input the
+// classifier is known to mis-score, so reject it up front with guidance instead of guessing.
+const QUALITY_MIN_BRIGHTNESS = 35;
+const QUALITY_MAX_BRIGHTNESS = 225;
+const QUALITY_MIN_DETAIL = 12; // mean per-channel stdev; low = flat/blurry/poorly lit
+
+async function checkPhotoQuality(image: Buffer): Promise<string | null> {
+  const { default: sharp } = await import('sharp');
+  const { channels } = await sharp(image).stats();
+  const brightness = channels.reduce((sum, c) => sum + c.mean, 0) / channels.length;
+  const detail = channels.reduce((sum, c) => sum + c.stdev, 0) / channels.length;
+  if (brightness < QUALITY_MIN_BRIGHTNESS) return 'The photo is too dark. Retake it in better light.';
+  if (brightness > QUALITY_MAX_BRIGHTNESS) return 'The photo is too bright or overexposed. Retake it with softer light.';
+  if (detail < QUALITY_MIN_DETAIL) return 'The photo is too blurry or lacks detail. Hold the camera steady with the teeth filling the frame.';
+  return null;
+}
 
 let teethClassifier: Promise<any> | null = null;
 function getTeethClassifier() {
@@ -1278,6 +1334,73 @@ async function classifyTeeth(image: Buffer) {
   return { bad, good: 1 - bad, label: bad >= 0.5 ? 'Bad Teeth' : 'Good Teeth' };
 }
 
+// ── OPENROUTER VISION (shared) ────────────────────────────────────────────────
+// A few features ask a vision-capable LLM to read a photo rather than hosting a bespoke
+// model locally. Optional everywhere it's used: skipped/disabled if OPENROUTER_API_KEY is unset.
+const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY;
+const OPENROUTER_VISION_MODEL = process.env.OPENROUTER_VISION_MODEL || 'nvidia/nemotron-3.5-super-vl:free';
+
+async function callOpenRouterVision(systemPrompt: string, userText: string, dataUrl: string, maxTokens: number): Promise<string> {
+  const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${OPENROUTER_API_KEY}` },
+    body: JSON.stringify({
+      model: OPENROUTER_VISION_MODEL,
+      temperature: 0,
+      max_tokens: maxTokens,
+      // The free Nemotron model spends its token budget on hidden chain-of-thought before the
+      // reply unless reasoning is turned off, otherwise it hits max_tokens with empty content.
+      reasoning: { enabled: false },
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: [{ type: 'text', text: userText }, { type: 'image_url', image_url: { url: dataUrl } }] },
+      ],
+    }),
+  });
+
+  if (!response.ok) {
+    const text = await response.text().catch(() => '');
+    throw new Error(`OpenRouter error (${response.status}): ${text.slice(0, 300)}`);
+  }
+  const data = await response.json();
+  return data.choices?.[0]?.message?.content ?? '';
+}
+
+// ── ALIGNMENT CHECK ───────────────────────────────────────────────────────────
+// The local ONNX classifier above only judges general "good/bad" condition. Misalignment
+// (crowding, rotated or overlapping teeth) needs its own read, so this asks the vision model
+// to look *only* at alignment.
+const ALIGNMENT_LOW_CONFIDENCE = 0.6;
+
+interface AlignmentResult { label: 'aligned' | 'crooked' | 'unclear'; confidence: number; notes: string }
+
+async function classifyAlignment(image: Buffer, mimeType: string): Promise<AlignmentResult | null> {
+  if (!OPENROUTER_API_KEY) return null;
+
+  const dataUrl = `data:${mimeType};base64,${image.toString('base64')}`;
+  const content = await callOpenRouterVision(
+    'You are a dental screening assistant. Look only at tooth alignment and crowding in the photo ' +
+      '(ignore colour, staining or decay, which are judged separately). Reply with ONLY a JSON object ' +
+      'and no other text: {"label": "aligned" | "crooked" | "unclear", "confidence": 0-1, "notes": "one short sentence"}. ' +
+      'Use "crooked" for visibly crowded, rotated, overlapping, gapped or misaligned teeth. ' +
+      'Use "unclear" if the photo does not show the teeth clearly enough to judge alignment.',
+    "Assess this child's tooth alignment.",
+    dataUrl,
+    200
+  );
+
+  const jsonMatch = content.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) throw new Error('OpenRouter returned no parseable JSON');
+  const parsed = JSON.parse(jsonMatch[0]);
+  const label = String(parsed.label ?? '').toLowerCase();
+  if (label !== 'aligned' && label !== 'crooked' && label !== 'unclear') {
+    throw new Error(`Unexpected alignment label: ${label}`);
+  }
+  const confidence = typeof parsed.confidence === 'number' ? Math.max(0, Math.min(1, parsed.confidence)) : 0.5;
+  const notes = typeof parsed.notes === 'string' ? parsed.notes : '';
+  return { label: label as AlignmentResult['label'], confidence, notes };
+}
+
 app.get('/api/teeth-check/symptoms', (_req, res) => {
   res.json(Object.entries(SYMPTOMS).map(([id, s]) => ({ id, ...s })));
 });
@@ -1293,10 +1416,18 @@ app.post(TEETH_CHECK_PATH, requireAuth, async (req, res) => {
     if (!child) { res.status(404).json({ error: 'Child not found' }); return; }
   }
 
+  const imageBuffer = Buffer.from(match[2], 'base64');
+
+  const qualityIssue = await checkPhotoQuality(imageBuffer).catch((err) => {
+    console.error('Photo quality check error:', err.message);
+    return null; // don't block the check if the quality gate itself fails
+  });
+  if (qualityIssue) { res.status(422).json({ error: qualityIssue }); return; }
+
   let prediction: Awaited<ReturnType<typeof classifyTeeth>>;
   const t0 = process.hrtime.bigint();
   try {
-    prediction = await classifyTeeth(Buffer.from(match[2], 'base64'));
+    prediction = await classifyTeeth(imageBuffer);
   } catch (err: any) {
     console.error('Teeth model error:', err.message);
     const missing = /could not locate|not found|no such file/i.test(err.message);
@@ -1309,6 +1440,14 @@ app.post(TEETH_CHECK_PATH, requireAuth, async (req, res) => {
   }
   const inferenceMs = +(Number(process.hrtime.bigint() - t0) / 1e6).toFixed(1);
 
+  let alignment: AlignmentResult | null = null;
+  try {
+    alignment = await classifyAlignment(imageBuffer, `image/${match[1]}`);
+  } catch (err: any) {
+    console.error('Alignment check error:', err.message); // optional signal: never fails the whole check
+  }
+  const alignmentCrooked = !!alignment && alignment.label === 'crooked' && alignment.confidence >= ALIGNMENT_LOW_CONFIDENCE;
+
   const confidence = Math.max(prediction.bad, prediction.good);
   const lowConfidence = confidence < TEETH_LOW_CONFIDENCE;
   const emergencySymptoms = symptoms.filter((s: string) => SYMPTOMS[s].level === 'emergency');
@@ -1319,13 +1458,17 @@ app.post(TEETH_CHECK_PATH, requireAuth, async (req, res) => {
   if (emergencySymptoms.length) {
     category = 'emergency';
     reasons.push(...emergencySymptoms.map((s: string) => SYMPTOMS[s].label));
-  } else if ((prediction.label === 'Bad Teeth' && !lowConfidence) || abnormalSymptoms.length) {
+  } else if (prediction.label === 'Bad Teeth' || lowConfidence || abnormalSymptoms.length || alignmentCrooked) {
+    // A low-confidence read is inconclusive, not reassuring: route it to "see a dentist" rather
+    // than "normal", since the model's false-negative rate on unclear photos is unknown.
     category = 'abnormal';
     if (prediction.label === 'Bad Teeth' && !lowConfidence) reasons.push('The photo shows possible signs of tooth or gum problems');
+    else if (lowConfidence) reasons.push('The photo was unclear enough that a screening result could not be trusted');
+    if (alignmentCrooked) reasons.push(alignment!.notes || 'The teeth appear crowded or misaligned, which an orthodontist should assess');
     reasons.push(...abnormalSymptoms.map((s: string) => SYMPTOMS[s].label));
   } else {
     category = 'normal';
-    reasons.push(lowConfidence ? 'The photo was unclear, and no warning symptoms were reported' : 'No visible problems were detected in the photo, and no warning symptoms were reported');
+    reasons.push('No visible problems were detected in the photo, and no warning symptoms were reported');
   }
 
   try {
@@ -1333,10 +1476,12 @@ app.post(TEETH_CHECK_PATH, requireAuth, async (req, res) => {
       parent_id: (req as any).userId, child_id: child_id || null, category,
       model_label: prediction.label, model_confidence: +confidence.toFixed(4), low_confidence: lowConfidence,
       symptoms, reasons, inference_ms: inferenceMs,
+      alignment_label: alignment?.label ?? null, alignment_confidence: alignment ? +alignment.confidence.toFixed(4) : null,
     });
     res.json({
       id: saved._id.toString(), category, reasons, low_confidence: lowConfidence,
       model: { label: prediction.label, confidence: +confidence.toFixed(3), scores: { bad: +prediction.bad.toFixed(3), good: +prediction.good.toFixed(3) } },
+      alignment: alignment ? { label: alignment.label, confidence: +alignment.confidence.toFixed(3), notes: alignment.notes } : null,
       inference_ms: inferenceMs,
       created_at: saved.createdAt,
     });
@@ -1350,6 +1495,7 @@ app.get('/api/teeth-checks', requireAuth, async (req, res) => {
     res.json(checks.map((c: any) => ({
       id: c._id.toString(), category: c.category, reasons: c.reasons, symptoms: c.symptoms,
       low_confidence: c.low_confidence, model_label: c.model_label, model_confidence: c.model_confidence,
+      alignment_label: c.alignment_label, alignment_confidence: c.alignment_confidence,
       child: c.child_id?._id ? { id: c.child_id._id.toString(), name: c.child_id.name, avatar_emoji: c.child_id.avatar_emoji } : null,
       created_at: c.createdAt,
     })));

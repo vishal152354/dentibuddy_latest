@@ -7,6 +7,7 @@ import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { HabitCheckIn, pad2, useHabits } from "@/components/habit-checkin";
+import { resizeToDataUrl } from "@/lib/image";
 import {
   AlertTriangle, Camera, Check, CheckCircle2, ChevronLeft, ChevronRight, ImagePlus, Info, Loader2,
   RotateCcw, ScanFace, ScanLine, Siren, Stethoscope,
@@ -25,6 +26,7 @@ interface CheckResult {
   reasons: string[];
   low_confidence: boolean;
   model: { label: string; confidence: number; scores: { bad: number; good: number } };
+  alignment: { label: "aligned" | "crooked" | "unclear"; confidence: number; notes: string } | null;
 }
 
 interface HistoryItem {
@@ -85,18 +87,6 @@ const STATS = [
 
 
 
-
-/** Downscale on the device so uploads stay small (phone photos are several MB). */
-async function resizeToDataUrl(file: File, maxSide = 768): Promise<string> {
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  return canvas.toDataURL("image/jpeg", 0.85);
-}
 
 function TeethCheckPage() {
   const { user } = useAuth();
@@ -309,12 +299,16 @@ function PhotoZone({ photo, onCamera, onUpload, onClear }: { photo: string | nul
       {["top-3 left-3 border-t-2 border-l-2 rounded-tl-lg", "top-3 right-3 border-t-2 border-r-2 rounded-tr-lg", "bottom-3 left-3 border-b-2 border-l-2 rounded-bl-lg", "bottom-3 right-3 border-b-2 border-r-2 rounded-br-lg"].map((c) => (
         <span key={c} className={`absolute h-6 w-6 lg:h-8 lg:w-8 border-primary/50 ${c}`} aria-hidden />
       ))}
+      {/* Mouth guide: a consistent framing target reduces angle/distance variance between photos */}
+      <div className="absolute h-20 w-32 lg:h-24 lg:w-40 rounded-[50%] border-2 border-dashed border-primary/40" aria-hidden />
       <div className="h-11 w-11 lg:h-14 lg:w-14 rounded-2xl glass flex items-center justify-center text-primary">
         <Camera className="h-5 w-5 lg:h-6 lg:w-6" strokeWidth={1.75} />
       </div>
       <div>
         <p className="text-sm lg:text-base font-medium">Photograph the teeth</p>
-        <p className="text-[11px] lg:text-xs text-muted-foreground mt-0.5 max-w-xs">Good light, teeth in focus and filling the frame</p>
+        <p className="text-[11px] lg:text-xs text-muted-foreground mt-0.5 max-w-xs">
+          Face the camera head-on, smile wide so teeth fill the dashed oval, and use bright, even light
+        </p>
       </div>
       <div className="flex gap-2">
         <Button onClick={onCamera} className="rounded-xl gap-2 h-9"><Camera className="h-4 w-4" /> Take photo</Button>
@@ -359,6 +353,21 @@ function ResultPanel({ result, photo, onReset }: { result: CheckResult; photo: s
             <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
           </div>
         </div>
+
+        {result.alignment && result.alignment.label !== "unclear" && (
+          <div>
+            <div className="flex justify-between text-[11px] text-muted-foreground mb-1.5">
+              <span>Alignment: {result.alignment.label === "crooked" ? "crowded / misaligned" : "looks aligned"}</span>
+              <span className="tabular-nums">{Math.round(result.alignment.confidence * 100)}% confidence</span>
+            </div>
+            <div className="h-1 rounded-full bg-foreground/10 overflow-hidden">
+              <div
+                className={`h-full rounded-full ${result.alignment.label === "crooked" ? "bg-sunshine" : "bg-mint"}`}
+                style={{ width: `${Math.round(result.alignment.confidence * 100)}%` }}
+              />
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="flex gap-2 shrink-0">
