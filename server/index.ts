@@ -944,40 +944,26 @@ app.post('/api/chat', async (req, res) => {
   if (!Array.isArray(messages) || messages.length === 0) {
     res.status(400).json({ error: 'messages array is required' }); return;
   }
-
-  const ollamaHost = process.env.OLLAMA_HOST ?? 'http://127.0.0.1:11434';
-  const model = process.env.OLLAMA_MODEL ?? 'qwen2.5:0.5b';
+  if (!OPENROUTER_API_KEY) {
+    res.status(503).json({ error: 'Buddy is not configured on this server. Set OPENROUTER_API_KEY.' });
+    return;
+  }
 
   try {
-    const response = await fetch(`${ollamaHost}/api/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: 'system', content: SYSTEM_PROMPT },
-          ...messages.map((m: { role: string; content: string }) => ({
-            role: m.role === 'user' ? 'user' : 'assistant',
-            content: m.content,
-          })),
-        ],
-        stream: false,
-      }),
-    });
-
-    if (!response.ok) { 
-      const errText = await response.text().catch(() => '');
-      throw new Error(`Ollama service error (${response.status}): ${errText}`);
-    }
-
-    const data = await response.json();
-    const reply = data.message?.content ?? 'I am having trouble formulating a response.';
-    res.json({ reply });
+    const reply = await callOpenRouter(
+      [
+        { role: 'system', content: SYSTEM_PROMPT },
+        ...messages.map((m: { role: string; content: string }) => ({
+          role: (m.role === 'user' ? 'user' : 'assistant') as 'user' | 'assistant',
+          content: m.content,
+        })),
+      ],
+      500
+    );
+    res.json({ reply: reply || 'I am having trouble formulating a response.' });
   } catch (err: any) {
-    console.error('Ollama chat error:', err.message);
-    res.status(500).json({
-      error: `Could not reach Ollama model (${model}). Ensure Ollama is running on ${ollamaHost}. Error: ${err.message}`,
-    });
+    console.error('Chat error:', err.message);
+    res.status(502).json({ error: 'Buddy is unavailable right now. Please try again shortly.' });
   }
 });
 
@@ -996,15 +982,26 @@ app.post('/api/report-explainer', requireAuth, async (req, res) => {
   if (!match) { res.status(400).json({ error: 'A JPEG, PNG or WebP photo is required' }); return; }
 
   try {
-    const reply = await callOpenRouterVision(
-      "You are Buddy, a friendly pediatric dental assistant. A parent has photographed a dentist's note, " +
-        'report or X-ray and wants it explained in plain, warm language a non-expert can follow. ' +
-        'Translate any dental jargon or shorthand, summarise what it says, and note anything that sounds ' +
-        "like it needs follow-up. Never give a diagnosis of your own from an X-ray, and always suggest the " +
-        "parent ask their dentist to confirm specifics. If the photo isn't a dental document, X-ray or " +
-        "report, say so plainly instead of guessing. Keep it concise.",
-      typeof question === 'string' && question.trim() ? question.trim() : 'Please explain this dental report/X-ray.',
-      image,
+    const reply = await callOpenRouter(
+      [
+        {
+          role: 'system',
+          content:
+            "You are Buddy, a friendly pediatric dental assistant. A parent has photographed a dentist's note, " +
+            'report or X-ray and wants it explained in plain, warm language a non-expert can follow. ' +
+            'Translate any dental jargon or shorthand, summarise what it says, and note anything that sounds ' +
+            "like it needs follow-up. Never give a diagnosis of your own from an X-ray, and always suggest the " +
+            "parent ask their dentist to confirm specifics. If the photo isn't a dental document, X-ray or " +
+            "report, say so plainly instead of guessing. Keep it concise.",
+        },
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: typeof question === 'string' && question.trim() ? question.trim() : 'Please explain this dental report/X-ray.' },
+            { type: 'image_url', image_url: { url: image } },
+          ],
+        },
+      ],
       600
     );
     res.json({ reply: reply || "I couldn't read this photo clearly. Try a sharper, well-lit shot of the document." });
@@ -1334,27 +1331,28 @@ async function classifyTeeth(image: Buffer) {
   return { bad, good: 1 - bad, label: bad >= 0.5 ? 'Bad Teeth' : 'Good Teeth' };
 }
 
-// ── OPENROUTER VISION (shared) ────────────────────────────────────────────────
-// A few features ask a vision-capable LLM to read a photo rather than hosting a bespoke
-// model locally. Optional everywhere it's used: skipped/disabled if OPENROUTER_API_KEY is unset.
+// ── OPENROUTER (shared) ───────────────────────────────────────────────────────
+// All LLM features (chat, alignment check, report explainer) go through the same free
+// vision-capable model via OpenRouter, so there's one API, one key and one model to run
+// the whole app's AI — no local Ollama install and no separate vision-only setup.
 const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY;
-const OPENROUTER_VISION_MODEL = process.env.OPENROUTER_VISION_MODEL || 'nvidia/nemotron-3.5-super-vl:free';
+const OPENROUTER_MODEL = process.env.OPENROUTER_MODEL || 'nvidia/nemotron-3.5-super-vl:free';
 
-async function callOpenRouterVision(systemPrompt: string, userText: string, dataUrl: string, maxTokens: number): Promise<string> {
+type OpenRouterContent = string | Array<{ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }>;
+interface OpenRouterMessage { role: 'system' | 'user' | 'assistant'; content: OpenRouterContent }
+
+async function callOpenRouter(messages: OpenRouterMessage[], maxTokens: number): Promise<string> {
   const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${OPENROUTER_API_KEY}` },
     body: JSON.stringify({
-      model: OPENROUTER_VISION_MODEL,
+      model: OPENROUTER_MODEL,
       temperature: 0,
       max_tokens: maxTokens,
       // The free Nemotron model spends its token budget on hidden chain-of-thought before the
       // reply unless reasoning is turned off, otherwise it hits max_tokens with empty content.
       reasoning: { enabled: false },
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: [{ type: 'text', text: userText }, { type: 'image_url', image_url: { url: dataUrl } }] },
-      ],
+      messages,
     }),
   });
 
@@ -1378,14 +1376,22 @@ async function classifyAlignment(image: Buffer, mimeType: string): Promise<Align
   if (!OPENROUTER_API_KEY) return null;
 
   const dataUrl = `data:${mimeType};base64,${image.toString('base64')}`;
-  const content = await callOpenRouterVision(
-    'You are a dental screening assistant. Look only at tooth alignment and crowding in the photo ' +
-      '(ignore colour, staining or decay, which are judged separately). Reply with ONLY a JSON object ' +
-      'and no other text: {"label": "aligned" | "crooked" | "unclear", "confidence": 0-1, "notes": "one short sentence"}. ' +
-      'Use "crooked" for visibly crowded, rotated, overlapping, gapped or misaligned teeth. ' +
-      'Use "unclear" if the photo does not show the teeth clearly enough to judge alignment.',
-    "Assess this child's tooth alignment.",
-    dataUrl,
+  const content = await callOpenRouter(
+    [
+      {
+        role: 'system',
+        content:
+          'You are a dental screening assistant. Look only at tooth alignment and crowding in the photo ' +
+          '(ignore colour, staining or decay, which are judged separately). Reply with ONLY a JSON object ' +
+          'and no other text: {"label": "aligned" | "crooked" | "unclear", "confidence": 0-1, "notes": "one short sentence"}. ' +
+          'Use "crooked" for visibly crowded, rotated, overlapping, gapped or misaligned teeth. ' +
+          'Use "unclear" if the photo does not show the teeth clearly enough to judge alignment.',
+      },
+      {
+        role: 'user',
+        content: [{ type: 'text', text: "Assess this child's tooth alignment." }, { type: 'image_url', image_url: { url: dataUrl } }],
+      },
+    ],
     200
   );
 
