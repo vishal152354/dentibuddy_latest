@@ -2,7 +2,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { connectDB } from '../lib/mongodb.js';
 import { getUser } from '../lib/auth.js';
 import { setCors } from '../lib/cors.js';
-import Appointment from '../models/Appointment.js';
+import Appointment from '../_models/Appointment.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (setCors(req, res)) return;

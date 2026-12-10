@@ -1,8 +1,8 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { connectDB } from './lib/mongodb.js';
 import { setCors } from './lib/cors.js';
-import Dentist from './models/Dentist.js';
-import Tip from './models/Tip.js';
+import Dentist from './_models/Dentist.js';
+import Tip from './_models/Tip.js';
 
 const DENTISTS = [
   { name: 'Dr. Priya Sharma', specialty: 'Pediatric Dentist', clinic_name: 'SmileCare Kids', city: 'Mumbai', address: '12 Marine Drive, Mumbai', bio: 'Dr. Sharma has 12 years of experience specializing in pediatric dentistry. She creates a fun, comfortable environment for children.', rating: 4.9, experience_years: 12, consultation_fee: 800, available_today: true, phone: '+91-9876543210' },

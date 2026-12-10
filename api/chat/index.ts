@@ -3,7 +3,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { connectDB } from '../lib/mongodb.js';
 import { getUser } from '../lib/auth.js';
 import { setCors } from '../lib/cors.js';
-import ChatMessage from '../models/ChatMessage.js';
+import ChatMessage from '../_models/ChatMessage.js';
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 

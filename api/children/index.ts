@@ -2,7 +2,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { connectDB } from '../lib/mongodb.js';
 import { getUser } from '../lib/auth.js';
 import { setCors } from '../lib/cors.js';
-import Child from '../models/Child.js';
+import Child from '../_models/Child.js';
 
 function fmt(c: any) {
   return {

@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { connectDB } from '../lib/mongodb.js';
 import { setCors } from '../lib/cors.js';
-import Dentist from '../models/Dentist.js';
+import Dentist from '../_models/Dentist.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (setCors(req, res)) return;
