@@ -28,3 +28,13 @@ server/models/**/onnx/model.onnx
 .venv-model/
 .vercel
 .env*
+
+# Android build outputs (source project under android/ is committed, build artifacts are not)
+android/.gradle/
+android/app/build/
+android/local.properties
+*.apk
+
+# Test run outputs (generated fresh each run; only the test source code is committed)
+tests/reports/*
+!tests/reports/.gitkeep

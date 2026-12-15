@@ -1,0 +1,86 @@
+name: Test
+
+on:
+  push:
+    branches: ["**"]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --eval 'db.runCommand({ ping: 1 })'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      MONGODB_URI: mongodb://127.0.0.1:27017/dentibuddy_ci
+      JWT_SECRET: ci-test-secret-not-for-production
+      API_PORT: 3001
+      NODE_ENV: test
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Set up Chrome
+        uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: stable
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build frontend
+        run: npm run build
+
+      - name: Start backend API
+        run: npx tsx server/index.ts &
+
+      - name: Start frontend (production preview)
+        run: npx vite preview --port 8080 &
+
+      - name: Wait for servers to be ready
+        run: npx --yes wait-on http://localhost:3001/api/tips http://localhost:8080/ --timeout 60000
+
+      - name: Seed demo data
+        run: curl -X POST http://localhost:3001/api/seed
+
+      - name: Run unit tests
+        run: npm run test:unit
+        continue-on-error: true
+
+      - name: Run E2E tests
+        env:
+          E2E_BASE_URL: http://localhost:8080
+          CI: "true"
+        run: |
+          npx mocha --require tsx --reporter json --timeout 30000 \
+            tests/e2e/auth.spec.ts tests/e2e/navigation.spec.ts tests/e2e/children.spec.ts \
+            tests/e2e/dentists.spec.ts tests/e2e/admin.spec.ts tests/e2e/doctor.spec.ts \
+            tests/e2e/teeth-check.spec.ts tests/e2e/emergency.spec.ts tests/e2e/misc.spec.ts \
+            > tests/reports/e2e-results.json
+        continue-on-error: true
+
+      - name: Generate Excel test report (fails the build if any real test failed)
+        run: npm run test:report
+
+      - name: Upload Excel test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: DentiBuddy-Test-Report
+          path: tests/reports/DentiBuddy-Test-Report.xlsx
+          if-no-files-found: warn

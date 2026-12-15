@@ -4,6 +4,11 @@ import cors from 'cors';
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import { zonedParts, zonedToUtcMs, zonedDate, formatTime12, addDays } from './lib/time.js';
+import { percentile, summarize } from './lib/metrics.js';
+import { HABIT_IDS, STREAK_MIN_HABITS, BADGES, streakSummary } from './lib/habits.js';
+import { SYMPTOMS, TEETH_LOW_CONFIDENCE, ALIGNMENT_LOW_CONFIDENCE, decideTeethCheckCategory } from './lib/teeth-check-logic.js';
+import { fmtDentist, fmtAppt, fmtNotification } from './lib/format.js';
 
 // ── Schemas (inline to avoid ESM/CJS boundary issues) ────────────────────────
 const UserSchema = new mongoose.Schema(
@@ -213,25 +218,6 @@ async function loadSamples(since: number): Promise<{ api: ApiSample[]; web: WebS
   };
 }
 
-function percentile(sorted: number[], p: number) {
-  if (!sorted.length) return 0;
-  const idx = Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1);
-  return sorted[Math.max(0, idx)];
-}
-
-function summarize(values: number[]) {
-  const sorted = [...values].sort((a, b) => a - b);
-  const avg = sorted.length ? sorted.reduce((s, v) => s + v, 0) / sorted.length : 0;
-  return {
-    count: sorted.length,
-    avg: +avg.toFixed(1),
-    p50: +percentile(sorted, 50).toFixed(1),
-    p95: +percentile(sorted, 95).toFixed(1),
-    p99: +percentile(sorted, 99).toFixed(1),
-    max: +(sorted[sorted.length - 1] ?? 0).toFixed(1),
-  };
-}
-
 // Paths excluded from API metrics so the dashboard's own polling doesn't skew them
 const METRICS_IGNORED = new Set(['/api/admin/metrics', '/api/metrics/web']);
 
@@ -387,16 +373,6 @@ app.delete('/api/children/:id', requireAuth, async (req, res) => {
 });
 
 // ── DENTISTS ──────────────────────────────────────────────────────────────────
-function fmtDentist(d: any) {
-  return {
-    id: d._id.toString(), name: d.name, specialty: d.specialty,
-    clinic_name: d.clinic_name, city: d.city, address: d.address,
-    bio: d.bio, rating: d.rating, num_reviews: d.num_reviews ?? 0, experience_years: d.experience_years,
-    consultation_fee: d.consultation_fee, available_today: d.available_today,
-    phone: d.phone, user_id: d.user_id?.toString() ?? null,
-  };
-}
-
 app.get('/api/dentists', async (req, res) => {
   try {
     const { city } = req.query;
@@ -432,25 +408,6 @@ app.get('/api/dentists/:id', async (req, res) => {
 });
 
 // ── APPOINTMENTS ──────────────────────────────────────────────────────────────
-function fmtAppt(a: any) {
-  const child = a.child_id as any;
-  const dentist = a.dentist_id as any;
-  return {
-    id: a._id.toString(),
-    parent_id: a.parent_id?.toString(),
-    child_id: child?._id?.toString() ?? a.child_id?.toString(),
-    dentist_id: dentist?._id?.toString() ?? a.dentist_id?.toString(),
-    appointment_date: a.appointment_date,
-    appointment_time: a.appointment_time,
-    reason: a.reason,
-    status: a.status,
-    is_emergency: a.is_emergency ?? false,
-    created_at: a.createdAt,
-    children: child?._id ? { name: child.name, avatar_emoji: child.avatar_emoji } : null,
-    dentists: dentist?._id ? { name: dentist.name, clinic_name: dentist.clinic_name, city: dentist.city } : null,
-  };
-}
-
 app.get('/api/dentists/:id/booked-slots', async (req, res) => {
   try {
     const { date } = req.query;
@@ -1033,36 +990,6 @@ const NotificationSchema = new mongoose.Schema(
 NotificationSchema.index({ createdAt: 1 }, { expireAfterSeconds: 30 * 86400 });
 const Notification = (mongoose.models['Notification'] as mongoose.Model<any>) || mongoose.model('Notification', NotificationSchema);
 
-function zonedParts(utcMs: number, tz: string) {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat('en-US', {
-      timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
-      hour: '2-digit', minute: '2-digit', second: '2-digit',
-    }).formatToParts(new Date(utcMs)).map((p) => [p.type, p.value])
-  );
-  return parts as Record<'year' | 'month' | 'day' | 'hour' | 'minute' | 'second', string>;
-}
-
-/** "2026-10-09" + "10:00" in `tz` → epoch ms */
-function zonedToUtcMs(date: string, time: string, tz: string) {
-  const [y, mo, d] = date.split('-').map(Number);
-  const [h, mi] = time.split(':').map(Number);
-  const guess = Date.UTC(y, mo - 1, d, h, mi);
-  const p = zonedParts(guess, tz);
-  const offset = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - guess;
-  return guess - offset;
-}
-
-function zonedDate(utcMs: number, tz: string) {
-  const p = zonedParts(utcMs, tz);
-  return `${p.year}-${p.month}-${p.day}`;
-}
-
-function formatTime12(time: string) {
-  const [h, m] = time.split(':').map(Number);
-  return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
-}
-
 async function sendDueReminders() {
   if (mongoose.connection.readyState !== 1) return;
   const now = Date.now();
@@ -1112,13 +1039,6 @@ async function sendDueReminders() {
 }
 setInterval(() => { sendDueReminders().catch((err) => console.error('Reminder job failed:', err.message)); }, 30_000).unref();
 
-function fmtNotification(n: any) {
-  return {
-    id: n._id.toString(), type: n.type, title: n.title, body: n.body, link: n.link,
-    read: !!n.read_at, created_at: n.createdAt,
-  };
-}
-
 app.get('/api/notifications', requireAuth, async (req, res) => {
   try {
     const userId = (req as any).userId;
@@ -1148,9 +1068,6 @@ app.patch('/api/notifications/:id/read', requireAuth, async (req, res) => {
 // One check-in per child per day (enforced by a unique index). The day is decided by the
 // server in APP_TIMEZONE, so a parent can't backdate or repeat a day by changing their clock.
 
-const HABIT_IDS = ['brush', 'paste', 'floss', 'water', 'snack', 'night'];
-const STREAK_MIN_HABITS = 4; // a day counts towards the streak when at least this many habits were done
-
 const HabitLogSchema = new mongoose.Schema(
   {
     parent_id: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
@@ -1162,44 +1079,6 @@ const HabitLogSchema = new mongoose.Schema(
 );
 HabitLogSchema.index({ child_id: 1, date: 1 }, { unique: true });
 const HabitLog = (mongoose.models['HabitLog'] as mongoose.Model<any>) || mongoose.model('HabitLog', HabitLogSchema);
-
-const BADGES = [
-  { id: 'first', title: 'First check-in', detail: 'Logged habits for the first time', earned: (s: any) => s.total_days >= 1 },
-  { id: 'streak3', title: '3-day streak', detail: 'Three good days in a row', earned: (s: any) => s.longest >= 3 },
-  { id: 'streak7', title: 'One week', detail: 'Seven good days in a row', earned: (s: any) => s.longest >= 7 },
-  { id: 'perfect5', title: 'Five perfect days', detail: 'All six habits on five days', earned: (s: any) => s.perfect_days >= 5 },
-  { id: 'streak14', title: 'Two weeks', detail: 'Fourteen good days in a row', earned: (s: any) => s.longest >= 14 },
-  { id: 'streak30', title: 'Habit hero', detail: 'Thirty good days in a row', earned: (s: any) => s.longest >= 30 },
-];
-
-const addDays = (date: string, n: number) => {
-  const [y, m, d] = date.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
-};
-
-function streakSummary(logs: { date: string; habits: string[] }[], today: string) {
-  const qualifies = new Map(logs.map((l) => [l.date, l.habits.length >= STREAK_MIN_HABITS]));
-
-  // Current streak: an un-logged today doesn't break it yet, so start from yesterday in that case
-  let current = 0;
-  let day = qualifies.has(today) ? today : addDays(today, -1);
-  while (qualifies.get(day)) { current++; day = addDays(day, -1); }
-
-  let longest = 0, run = 0, prev: string | null = null;
-  for (const l of [...logs].sort((a, b) => a.date.localeCompare(b.date))) {
-    const ok = l.habits.length >= STREAK_MIN_HABITS;
-    run = ok ? (prev && addDays(prev, 1) === l.date ? run + 1 : 1) : 0;
-    prev = ok ? l.date : null;
-    longest = Math.max(longest, run);
-  }
-
-  const summary = {
-    current, longest,
-    total_days: logs.length,
-    perfect_days: logs.filter((l) => l.habits.length === HABIT_IDS.length).length,
-  };
-  return { ...summary, badges: BADGES.map((b) => ({ id: b.id, title: b.title, detail: b.detail, earned: b.earned(summary) })) };
-}
 
 app.get('/api/habits', requireAuth, async (req, res) => {
   try {
@@ -1271,23 +1150,6 @@ const TeethCheckSchema = new mongoose.Schema(
   { timestamps: true }
 );
 const TeethCheck = (mongoose.models['TeethCheck'] as mongoose.Model<any>) || mongoose.model('TeethCheck', TeethCheckSchema);
-
-// Symptoms are decided by rules, not the model: a photo cannot show swelling, fever or an injury's severity
-const SYMPTOMS: Record<string, { label: string; short: string; level: 'emergency' | 'abnormal' }> = {
-  swelling:    { short: 'Swelling',      label: 'Swelling of the face, cheek or gums', level: 'emergency' },
-  injury:      { short: 'Injury',        label: 'Tooth knocked out, broken or pushed in after a fall or hit', level: 'emergency' },
-  bleeding:    { short: 'Bleeding',      label: "Bleeding that won't stop after 10 minutes of pressure", level: 'emergency' },
-  fever:       { short: 'Fever + pain',  label: 'Fever together with tooth or mouth pain', level: 'emergency' },
-  severe_pain: { short: 'Severe pain',   label: "Pain that keeps the child awake or isn't helped by painkillers", level: 'abnormal' },
-  pain:        { short: 'Toothache',     label: 'Toothache or sensitivity to hot, cold or sweet', level: 'abnormal' },
-  sores:       { short: 'Mouth sores',   label: 'Mouth sores or ulcers lasting more than 2 weeks', level: 'abnormal' },
-};
-
-// Below this the model is close to a coin-flip, so the parent is asked for a clearer photo
-// Raised from 0.65: the underlying model is a generic "good/bad teeth" classifier that reacts
-// to framing and lighting as much as to actual dental signs, so borderline calls should be
-// treated as inconclusive (not "normal") rather than trusted at face value.
-const TEETH_LOW_CONFIDENCE = 0.75;
 
 // Photo-quality gate, run before the model ever sees the image: a dark, overexposed or
 // low-detail photo (blurry, or mostly flat background) is exactly the kind of input the
@@ -1367,7 +1229,6 @@ async function callOpenRouter(messages: OpenRouterMessage[], maxTokens: number):
 // The local ONNX classifier above only judges general "good/bad" condition. Misalignment
 // (crowding, rotated or overlapping teeth) needs its own read, so this asks the vision model
 // to look *only* at alignment.
-const ALIGNMENT_LOW_CONFIDENCE = 0.6;
 
 interface AlignmentResult { label: 'aligned' | 'crooked' | 'unclear'; confidence: number; notes: string }
 
@@ -1451,30 +1312,15 @@ app.post('/api/teeth-check', requireAuth, async (req, res) => {
   } catch (err: any) {
     console.error('Alignment check error:', err.message); // optional signal: never fails the whole check
   }
-  const alignmentCrooked = !!alignment && alignment.label === 'crooked' && alignment.confidence >= ALIGNMENT_LOW_CONFIDENCE;
-
   const confidence = Math.max(prediction.bad, prediction.good);
-  const lowConfidence = confidence < TEETH_LOW_CONFIDENCE;
-  const emergencySymptoms = symptoms.filter((s: string) => SYMPTOMS[s].level === 'emergency');
-  const abnormalSymptoms = symptoms.filter((s: string) => SYMPTOMS[s].level === 'abnormal');
-
-  const reasons: string[] = [];
-  let category: 'normal' | 'abnormal' | 'emergency';
-  if (emergencySymptoms.length) {
-    category = 'emergency';
-    reasons.push(...emergencySymptoms.map((s: string) => SYMPTOMS[s].label));
-  } else if (prediction.label === 'Bad Teeth' || lowConfidence || abnormalSymptoms.length || alignmentCrooked) {
-    // A low-confidence read is inconclusive, not reassuring: route it to "see a dentist" rather
-    // than "normal", since the model's false-negative rate on unclear photos is unknown.
-    category = 'abnormal';
-    if (prediction.label === 'Bad Teeth' && !lowConfidence) reasons.push('The photo shows possible signs of tooth or gum problems');
-    else if (lowConfidence) reasons.push('The photo was unclear enough that a screening result could not be trusted');
-    if (alignmentCrooked) reasons.push(alignment!.notes || 'The teeth appear crowded or misaligned, which an orthodontist should assess');
-    reasons.push(...abnormalSymptoms.map((s: string) => SYMPTOMS[s].label));
-  } else {
-    category = 'normal';
-    reasons.push('No visible problems were detected in the photo, and no warning symptoms were reported');
-  }
+  const { category, reasons, lowConfidence } = decideTeethCheckCategory({
+    predictionLabel: prediction.label as 'Good Teeth' | 'Bad Teeth',
+    confidence,
+    symptoms,
+    alignmentLabel: alignment?.label ?? null,
+    alignmentConfidence: alignment?.confidence ?? null,
+    alignmentNotes: alignment?.notes ?? null,
+  });
 
   try {
     const saved = await TeethCheck.create({
