@@ -9,8 +9,8 @@ import { toast } from "sonner";
 import { HabitCheckIn, pad2, useHabits } from "@/components/habit-checkin";
 import { resizeToDataUrl } from "@/lib/image";
 import {
-  AlertTriangle, Camera, Check, CheckCircle2, ChevronLeft, ChevronRight, ImagePlus, Info, Loader2,
-  RotateCcw, ScanFace, ScanLine, Siren, Stethoscope,
+  AlertTriangle, Camera, Check, CheckCircle2, ChevronLeft, ChevronRight, FileImage, ImagePlus, Info, Loader2,
+  RotateCcw, ScanFace, ScanLine, Siren, Sparkles, Stethoscope,
 } from "lucide-react";
 
 export const Route = createFileRoute("/teeth-check")({
@@ -88,9 +88,12 @@ const STATS = [
 
 
 
+type Mode = "teeth" | "xray";
+
 function TeethCheckPage() {
   const { user } = useAuth();
   const qc = useQueryClient();
+  const [mode, setMode] = useState<Mode>("teeth");
   const cameraInput = useRef<HTMLInputElement>(null);
   const uploadInput = useRef<HTMLInputElement>(null);
   const [photo, setPhoto] = useState<string | null>(null);
@@ -171,18 +174,40 @@ function TeethCheckPage() {
               </div>
               <div className="min-w-0">
                 <h1 className="text-xl lg:text-2xl font-semibold tracking-tight leading-tight">Teeth Check</h1>
-                <p className="text-xs lg:text-sm text-muted-foreground truncate">A quick photo screening to see if a dentist visit is needed</p>
+                <p className="text-xs lg:text-sm text-muted-foreground truncate">
+                  {mode === "teeth" ? "A quick photo screening to see if a dentist visit is needed" : "Upload an X-ray or dentist's note and Buddy explains it"}
+                </p>
               </div>
             </div>
-            {last && <LastCheckChip item={last} />}
+            {mode === "teeth" && last && <LastCheckChip item={last} />}
+          </div>
+
+          {/* Mode tabs */}
+          <div className="glass inline-flex rounded-2xl p-1 shrink-0 self-start">
+            <button
+              onClick={() => setMode("teeth")}
+              className={`flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs lg:text-sm font-medium transition-colors ${mode === "teeth" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
+            >
+              <ScanFace className="h-3.5 w-3.5" /> Teeth Check
+            </button>
+            <button
+              onClick={() => setMode("xray")}
+              className={`flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs lg:text-sm font-medium transition-colors ${mode === "xray" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
+            >
+              <FileImage className="h-3.5 w-3.5" /> X-ray Check
+            </button>
           </div>
 
           <input ref={cameraInput} type="file" accept="image/*" capture="environment" className="hidden" onChange={onFile} />
           <input ref={uploadInput} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={onFile} />
 
           {/* Mobile-only fact strip */}
-          <FactWidget compact className="lg:hidden shrink-0" />
+          {mode === "teeth" && <FactWidget compact className="lg:hidden shrink-0" />}
 
+          {mode === "xray" ? (
+            <XrayCheck />
+          ) : (
+          <>
           {/* min-h-0 only on desktop: on a very small phone the card keeps its size and the page scrolls instead of overlapping */}
           <div className="flex-1 lg:min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-4">
             {/* ── Scanner ── */}
@@ -265,9 +290,99 @@ function TeethCheckPage() {
 
           {/* Mobile-only habit row */}
           {habitsWidget("row", "lg:hidden shrink-0")}
+          </>
+          )}
         </div>
       </div>
     </MobileShell>
+  );
+}
+
+function XrayCheck() {
+  const xrayCameraInput = useRef<HTMLInputElement>(null);
+  const xrayUploadInput = useRef<HTMLInputElement>(null);
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [question, setQuestion] = useState("");
+  const [reply, setReply] = useState<string | null>(null);
+
+  const explain = useMutation({
+    mutationFn: () => api.post<{ reply: string }>("/report-explainer", { image: photo, question: question.trim() || undefined }),
+    onSuccess: (r) => setReply(r.reply),
+    onError: (e: any) => toast.error(e.message ?? "Could not read that photo"),
+  });
+
+  async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      setPhoto(await resizeToDataUrl(file));
+      setReply(null);
+    } catch {
+      toast.error("That file couldn't be read as an image");
+    }
+  }
+
+  function reset() {
+    setPhoto(null);
+    setReply(null);
+    setQuestion("");
+  }
+
+  return (
+    <div className="flex-1 lg:min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-4">
+      <section className="glass lg:col-span-7 lg:min-h-0 rounded-3xl p-3 lg:p-4 flex flex-col gap-2 lg:gap-3">
+        <input ref={xrayCameraInput} type="file" accept="image/*" capture="environment" className="hidden" onChange={onFile} />
+        <input ref={xrayUploadInput} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={onFile} />
+
+        {reply ? (
+          <div className="flex-1 min-h-0 flex flex-col gap-3">
+            <div className="rounded-2xl border border-primary/30 bg-primary/5 p-4 flex gap-4 items-center">
+              {photo && <img src={photo} alt="" className="h-20 w-20 lg:h-24 lg:w-24 rounded-xl object-cover shrink-0 ring-1 ring-white/30" />}
+              <p className="text-sm font-medium flex items-center gap-2"><Sparkles className="h-4 w-4 text-primary shrink-0" /> Buddy's explanation</p>
+            </div>
+            <div className="glass-inset flex-1 min-h-0 overflow-y-auto rounded-2xl p-4">
+              <p className="text-sm leading-relaxed whitespace-pre-wrap">{reply}</p>
+            </div>
+            <Button variant="outline" className="glass border-0 rounded-2xl gap-2 w-full h-11 shrink-0" onClick={reset}>
+              <RotateCcw className="h-4 w-4" /> Check another
+            </Button>
+            <Disclaimer />
+          </div>
+        ) : (
+          <>
+            <PhotoZone
+              photo={photo}
+              onCamera={() => xrayCameraInput.current?.click()}
+              onUpload={() => xrayUploadInput.current?.click()}
+              onClear={() => setPhoto(null)}
+              label="Photograph the X-ray or report"
+              hint="Capture the full X-ray print/screen or dentist's note, with good lighting and no glare"
+              hideGuide
+            />
+            <input
+              value={question}
+              onChange={(e) => setQuestion(e.target.value)}
+              placeholder="Ask something specific (optional)…"
+              className="glass-inset w-full rounded-xl px-3.5 py-2.5 text-sm shrink-0 outline-none focus:ring-1 focus:ring-primary/50"
+            />
+            <Button className="w-full h-11 lg:h-12 rounded-2xl text-[15px] font-medium gap-2 shrink-0" disabled={!photo || explain.isPending} onClick={() => explain.mutate()}>
+              {explain.isPending ? <><Loader2 className="h-4 w-4 animate-spin" /> Reading…</> : <><Sparkles className="h-4 w-4" /> Explain this</>}
+            </Button>
+            <Disclaimer />
+          </>
+        )}
+      </section>
+
+      <aside className="hidden lg:flex lg:col-span-5 min-h-0 flex-col gap-4">
+        <div className="glass rounded-3xl p-5 flex flex-col gap-2 shrink-0">
+          <h3 className="text-sm font-semibold flex items-center gap-2"><FileImage className="h-4 w-4 text-primary" /> X-ray / Report explainer</h3>
+          <p className="text-sm text-muted-foreground leading-relaxed">
+            Upload a photo of an X-ray print or screen, or a dentist's note, and Buddy will explain what it shows in plain, parent-friendly language — not a diagnosis.
+          </p>
+        </div>
+      </aside>
+    </div>
   );
 }
 
@@ -282,11 +397,18 @@ function BackgroundWash() {
   );
 }
 
-function PhotoZone({ photo, onCamera, onUpload, onClear }: { photo: string | null; onCamera: () => void; onUpload: () => void; onClear: () => void }) {
+function PhotoZone({
+  photo, onCamera, onUpload, onClear, label = "Photograph the teeth",
+  hint = "Face the camera head-on, smile wide so teeth fill the dashed oval, and use bright, even light",
+  hideGuide = false,
+}: {
+  photo: string | null; onCamera: () => void; onUpload: () => void; onClear: () => void;
+  label?: string; hint?: string; hideGuide?: boolean;
+}) {
   if (photo) {
     return (
       <div className="relative flex-1 min-h-[7rem] rounded-2xl bg-black/5 dark:bg-black/30 overflow-hidden">
-        <img src={photo} alt="Selected teeth photo" className="absolute inset-0 w-full h-full object-contain" />
+        <img src={photo} alt="Selected photo" className="absolute inset-0 w-full h-full object-contain" />
         <button onClick={onClear} className="glass absolute top-2 right-2 rounded-full px-3 py-1.5 text-xs font-medium flex items-center gap-1.5">
           <RotateCcw className="h-3.5 w-3.5" /> Retake
         </button>
@@ -300,15 +422,13 @@ function PhotoZone({ photo, onCamera, onUpload, onClear }: { photo: string | nul
         <span key={c} className={`absolute h-6 w-6 lg:h-8 lg:w-8 border-primary/50 ${c}`} aria-hidden />
       ))}
       {/* Mouth guide: a consistent framing target reduces angle/distance variance between photos */}
-      <div className="absolute h-20 w-32 lg:h-24 lg:w-40 rounded-[50%] border-2 border-dashed border-primary/40" aria-hidden />
+      {!hideGuide && <div className="absolute h-20 w-32 lg:h-24 lg:w-40 rounded-[50%] border-2 border-dashed border-primary/40" aria-hidden />}
       <div className="h-11 w-11 lg:h-14 lg:w-14 rounded-2xl glass flex items-center justify-center text-primary">
         <Camera className="h-5 w-5 lg:h-6 lg:w-6" strokeWidth={1.75} />
       </div>
       <div>
-        <p className="text-sm lg:text-base font-medium">Photograph the teeth</p>
-        <p className="text-[11px] lg:text-xs text-muted-foreground mt-0.5 max-w-xs">
-          Face the camera head-on, smile wide so teeth fill the dashed oval, and use bright, even light
-        </p>
+        <p className="text-sm lg:text-base font-medium">{label}</p>
+        <p className="text-[11px] lg:text-xs text-muted-foreground mt-0.5 max-w-xs">{hint}</p>
       </div>
       <div className="flex gap-2">
         <Button onClick={onCamera} className="rounded-xl gap-2 h-9"><Camera className="h-4 w-4" /> Take photo</Button>

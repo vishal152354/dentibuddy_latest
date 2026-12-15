@@ -139,11 +139,11 @@ function requireRole(...roles: string[]) {
 // ── App setup ────────────────────────────────────────────────────────────────
 const app = express();
 app.use(cors());
-// Teeth photos are sent as base64 and need a larger body limit than every other route
-const TEETH_CHECK_PATH = '/api/teeth-check';
+// Photos (teeth checks, X-ray/report explainer) are sent as base64 and need a larger body limit than every other route
+const LARGE_BODY_PATHS = new Set(['/api/teeth-check', '/api/report-explainer']);
 const defaultJson = express.json();
 const largeJson = express.json({ limit: '6mb' });
-app.use((req, res, next) => (req.path === TEETH_CHECK_PATH ? largeJson : defaultJson)(req, res, next));
+app.use((req, res, next) => (LARGE_BODY_PATHS.has(req.path) ? largeJson : defaultJson)(req, res, next));
 
 // ── METRICS (persisted in MongoDB, auto-expired by a TTL index) ────────────────
 interface ApiSample { t: number; method: string; route: string; status: number; ms: number }
@@ -1410,7 +1410,7 @@ app.get('/api/teeth-check/symptoms', (_req, res) => {
   res.json(Object.entries(SYMPTOMS).map(([id, s]) => ({ id, ...s })));
 });
 
-app.post(TEETH_CHECK_PATH, requireAuth, async (req, res) => {
+app.post('/api/teeth-check', requireAuth, async (req, res) => {
   const { image, child_id, symptoms: rawSymptoms } = req.body ?? {};
   const match = typeof image === 'string' && image.match(/^data:image\/(jpeg|png|webp);base64,(.+)$/);
   if (!match) { res.status(400).json({ error: 'A JPEG, PNG or WebP photo is required' }); return; }
