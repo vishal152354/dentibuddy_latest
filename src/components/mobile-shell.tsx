@@ -1,4 +1,4 @@
-import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Home, Calendar, MessageCircle, Siren, User, Stethoscope, Lightbulb, ShieldCheck, ClipboardList, History, ScanFace } from "lucide-react";
 import { ReactNode, useEffect } from "react";
 import { useAuth } from "@/context/auth-context";
@@ -56,7 +56,7 @@ export function MobileShell({ children, hideTabs = false }: { children: ReactNod
   const { user, loading } = useAuth();
 
   useEffect(() => {
-    if (!loading && !user) navigate({ to: "/auth" });
+    if (!loading && !user) navigate("/auth");
   }, [loading, user, navigate]);
 
   if (loading || !user) {

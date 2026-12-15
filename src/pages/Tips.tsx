@@ -1,14 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { MobileShell, PageHeader } from "@/components/mobile-shell";
 import { api } from "@/lib/api";
 
-export const Route = createFileRoute("/tips")({
-  component: TipsPage,
-  ssr: false,
-});
-
-function TipsPage() {
+export default function TipsPage() {
   const { data = [] } = useQuery({
     queryKey: ["tips"],
     queryFn: () => api.get<any[]>("/tips"),

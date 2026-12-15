@@ -1,4 +1,4 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { MobileShell, PageHeader } from "@/components/mobile-shell";
@@ -6,11 +6,6 @@ import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { useAuth } from "@/context/auth-context";
 import { Phone, MessageCircle, Stethoscope, Siren, MapPin, AlertTriangle } from "lucide-react";
-
-export const Route = createFileRoute("/emergency")({
-  component: EmergencyPage,
-  ssr: false,
-});
 
 interface SymptomGuide {
   id: string;
@@ -93,7 +88,7 @@ const TRIAGE_GUIDES: SymptomGuide[] = [
   }
 ];
 
-function EmergencyPage() {
+export default function EmergencyPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [selectedGuideId, setSelectedGuideId] = useState<string>("knocked-out");
@@ -182,7 +177,7 @@ function EmergencyPage() {
                         <Button
                           size="sm"
                           className="h-8 text-xs rounded-xl flex-1 bg-coral hover:bg-coral/90 text-coral-foreground"
-                          onClick={() => navigate({ to: `/book/${d.id}`, search: { emergency: true } })}
+                          onClick={() => navigate(`/book/${d.id}?emergency=true`)}
                         >
                           <Siren className="h-3 w-3 mr-1" /> SOS Book
                         </Button>
@@ -255,7 +250,7 @@ function EmergencyPage() {
                 {emergencyDentists.length > 0 ? (
                   <Button
                     className="w-full sm:w-auto rounded-xl bg-coral hover:bg-coral/90 text-coral-foreground font-semibold gap-1.5 shrink-0"
-                    onClick={() => navigate({ to: `/book/${emergencyDentists[0].id}`, search: { emergency: true } })}
+                    onClick={() => navigate(`/book/${emergencyDentists[0].id}?emergency=true`)}
                   >
                     <Siren className="h-4 w-4" /> Book Priority SOS Slot →
                   </Button>
@@ -263,7 +258,7 @@ function EmergencyPage() {
                   <Button
                     variant="outline"
                     className="w-full sm:w-auto rounded-xl gap-1.5 shrink-0"
-                    onClick={() => navigate({ to: "/dentists" })}
+                    onClick={() => navigate("/dentists")}
                   >
                     Find Pediatric Dentist →
                   </Button>

@@ -1,29 +1,36 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import tsConfigPaths from "vite-tsconfig-paths";
-import { tanstackStart } from "@tanstack/react-start/plugin/vite";
+import tsconfigPaths from "vite-tsconfig-paths";
+import { VitePWA } from "vite-plugin-pwa";
 
 export default defineConfig({
-  resolve: {
-    dedupe: [
-      "react",
-      "react-dom",
-      "react/jsx-runtime",
-      "react/jsx-dev-runtime",
-      "@tanstack/react-query",
-      "@tanstack/query-core",
-    ],
-  },
+  plugins: [
+    react(),
+    tailwindcss(),
+    tsconfigPaths(),
+    VitePWA({
+      registerType: "autoUpdate",
+      includeAssets: ["icon.svg"],
+      manifest: {
+        name: "DentiBuddy — Pediatric Dental Care",
+        short_name: "DentiBuddy",
+        description:
+          "Find pediatric dentists, book visits, ask our AI dental buddy, and keep your child's smile bright.",
+        theme_color: "#5cb8e6",
+        background_color: "#ffffff",
+        display: "standalone",
+        start_url: "/",
+        icons: [
+          { src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
+          { src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "maskable" },
+        ],
+      },
+    }),
+  ],
   server: {
     host: true,
     port: 8080,
-    watch: {
-      awaitWriteFinish: {
-        stabilityThreshold: 1000,
-        pollInterval: 100,
-      },
-    },
     proxy: {
       "/api": {
         target: "http://localhost:3001",
@@ -31,19 +38,4 @@ export default defineConfig({
       },
     },
   },
-  plugins: [
-    tailwindcss(),
-    tsConfigPaths({ projects: ["./tsconfig.json"] }),
-    tanstackStart({
-      importProtection: {
-        behavior: "error",
-        client: {
-          files: ["**/server/**"],
-          specifiers: ["server-only"],
-        },
-      },
-      spa: { enabled: true },
-    }),
-    react(),
-  ],
 });

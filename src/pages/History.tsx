@@ -1,14 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { MobileShell, PageHeader } from "@/components/mobile-shell";
 import { api } from "@/lib/api";
 import { Calendar, Clock, MapPin, History } from "lucide-react";
-
-export const Route = createFileRoute("/history")({
-  component: PatientHistoryPage,
-  ssr: false,
-});
 
 interface Appt {
   id: string;
@@ -34,7 +28,7 @@ const STATUS_LABELS: Record<string, string> = {
   completed: 'Completed',
 };
 
-function PatientHistoryPage() {
+export default function PatientHistoryPage() {
   const [filter, setFilter] = useState<'all' | 'confirmed' | 'completed' | 'cancelled'>('all');
 
   const { data: history = [], isLoading } = useQuery<Appt[]>({

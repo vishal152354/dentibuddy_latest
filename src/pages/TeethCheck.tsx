@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/context/auth-context";
@@ -12,11 +12,6 @@ import {
   AlertTriangle, Camera, Check, CheckCircle2, ChevronLeft, ChevronRight, FileImage, ImagePlus, Info, Loader2,
   RotateCcw, ScanFace, ScanLine, Siren, Sparkles, Stethoscope,
 } from "lucide-react";
-
-export const Route = createFileRoute("/teeth-check")({
-  component: TeethCheckPage,
-  ssr: false,
-});
 
 type Category = "normal" | "abnormal" | "emergency";
 
@@ -85,12 +80,9 @@ const STATS = [
   { value: "6 mo", label: "between check-ups" },
 ];
 
-
-
-
 type Mode = "teeth" | "xray";
 
-function TeethCheckPage() {
+export default function TeethCheckPage() {
   const { user } = useAuth();
   const qc = useQueryClient();
   const [mode, setMode] = useState<Mode>("teeth");

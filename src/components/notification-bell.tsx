@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "react-router-dom";
 import { Bell, BellRing, CheckCheck } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
@@ -65,7 +65,7 @@ export function NotificationBell() {
   function openNotification(n: AppNotification) {
     if (!n.read) markOne.mutate(n.id);
     setOpen(false);
-    if (n.link) navigate({ to: n.link });
+    if (n.link) navigate(n.link);
   }
 
   // Surface new reminders as a toast and, when allowed, a system notification
