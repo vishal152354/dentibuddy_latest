@@ -20,9 +20,10 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "test:unit": "vitest run",
+    "test:api": "vitest run --config vitest.api.config.ts",
     "test:e2e": "mocha --require tsx --reporter mocha-junit-reporter --reporter-options mochaFile=tests/reports/e2e-results.xml --timeout 30000 tests/e2e/**/*.spec.ts",
     "test:report": "tsx tests/report/generate-report.ts",
-    "test:all": "npm run test:unit && npm run test:e2e && npm run test:report"
+    "test:all": "npm run test:unit && npm run test:api && npm run test:e2e && npm run test:report"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.98.0",

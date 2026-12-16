@@ -35,6 +35,14 @@ jobs:
           node-version: "22"
           cache: "npm"
 
+      - name: Setup Python (for load testing)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Locust
+        run: pip install locust
+
       - name: Set up Chrome
         uses: browser-actions/setup-chrome@v1
         with:
@@ -62,6 +70,12 @@ jobs:
         run: npm run test:unit
         continue-on-error: true
 
+      - name: Run API/integration tests
+        env:
+          API_BASE_URL: http://localhost:3001
+        run: npm run test:api
+        continue-on-error: true
+
       - name: Run E2E tests
         env:
           E2E_BASE_URL: http://localhost:8080
@@ -74,7 +88,30 @@ jobs:
             > tests/reports/e2e-results.json
         continue-on-error: true
 
-      - name: Generate Excel test report (fails the build if any real test failed)
+      - name: Run load test (Locust)
+        run: |
+          locust -f tests/load/locustfile.py --host http://localhost:3001 \
+            --headless -u 20 -r 5 -t 30s \
+            --csv tests/reports/load-stats --only-summary
+        continue-on-error: true
+
+      - name: Dependency audit (npm audit)
+        run: npm audit --json > tests/reports/npm-audit.json
+        continue-on-error: true
+
+      - name: DAST baseline scan (OWASP ZAP)
+        uses: zaproxy/action-baseline@v0.12.0
+        with:
+          target: "http://localhost:8080"
+          cmd_options: "-J zap-report.json"
+          fail_action: false
+
+      - name: Move ZAP report into tests/reports
+        if: always()
+        run: |
+          if [ -f zap-report.json ]; then cp zap-report.json tests/reports/zap-report.json; fi
+
+      - name: Generate Excel test report (fails the build if any real functional test failed)
         run: npm run test:report
 
       - name: Upload Excel test report
