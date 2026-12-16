@@ -9,8 +9,14 @@ Scenario count is honest, not padded: each @task below exercises a distinct,
 real endpoint/flow. Weights roughly mirror expected real-world traffic shape
 (read-heavy public pages > authenticated actions > writes).
 """
+import os
 import random
 from locust import HttpUser, task, between
+
+# The frontend is a separate origin from --host (the backend API). Only the
+# homepage task needs it, so it's addressed with an absolute URL below rather
+# than requiring a second User class.
+FRONTEND_ORIGIN = os.environ.get("LOAD_TEST_FRONTEND_ORIGIN", "http://localhost:8080")
 
 
 class DentiBuddyUser(HttpUser):
@@ -46,7 +52,9 @@ class DentiBuddyUser(HttpUser):
     # ── Public, read-heavy pages (highest weight — this is most real traffic) ──
     @task(10)
     def homepage(self):
-        self.client.get("/", name="/ (homepage)")
+        # Absolute URL: the frontend (Vite preview) is a different origin than
+        # --host (the backend API), which is what the rest of this file hits.
+        self.client.get(f"{FRONTEND_ORIGIN}/", name="/ (homepage)")
 
     @task(8)
     def list_dentists(self):
