@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { MobileShell, PageHeader } from "@/components/mobile-shell";
 import { useAuth } from "@/context/auth-context";
 import { api } from "@/lib/api";
+import { localDateISO, sortByNearest } from "@/lib/datetime";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
@@ -73,7 +74,7 @@ export default function DoctorPage() {
   };
 
   // ── Dashboard metrics derived from this doctor's appointments ──
-  const isoDay = (d: Date) => d.toISOString().slice(0, 10);
+  const isoDay = (d: Date) => localDateISO(d);
   const today = isoDay(new Date());
   const yesterday = isoDay(new Date(Date.now() - 864e5));
 
@@ -124,8 +125,10 @@ export default function DoctorPage() {
   ].filter(d => d.value > 0);
 
   // Things that need the doctor to act: all pending, plus confirmed emergencies. Emergencies first.
-  const needsAttention = appointments
-    .filter(a => a.status === 'pending' || (a.is_emergency && a.status === 'confirmed'))
+  // Within each group, today's and the nearest upcoming visits come first.
+  const needsAttention = sortByNearest(
+    appointments.filter(a => a.status === 'pending' || (a.is_emergency && a.status === 'confirmed'))
+  )
     .sort((a, b) => Number(!!b.is_emergency) - Number(!!a.is_emergency))
     .slice(0, 5);
 

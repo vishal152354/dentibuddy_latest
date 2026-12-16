@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useAuth } from "@/context/auth-context";
 import { MobileShell } from "@/components/mobile-shell";
 import { api } from "@/lib/api";
+import { localDateISO, isSlotInPast } from "@/lib/datetime";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -31,7 +32,15 @@ export default function BookPage() {
   });
 
   const [childId, setChildId] = useState("");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => localDateISO());
+  const [now, setNow] = useState(() => new Date());
+  const today = localDateISO(now);
+
+  // Re-check every 30s so a slot greys out once its start time passes while the page is open
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 30_000);
+    return () => clearInterval(id);
+  }, []);
   const [time, setTime] = useState("");
   const [reason, setReason] = useState("");
 
@@ -41,12 +50,15 @@ export default function BookPage() {
     enabled: !!dentistId && !!date,
   });
 
-  // Clear selected time if it gets booked
+  const isPast = (t: string) => isSlotInPast(date, t, now);
+  const remainingSlots = TIMES.filter((t) => !isPast(t) && !bookedSlots.includes(t));
+
+  // Clear the selected time if it gets booked or its start time passes
   useEffect(() => {
-    if (time && bookedSlots.includes(time)) {
+    if (time && (bookedSlots.includes(time) || isSlotInPast(date, time, now))) {
       setTime("");
     }
-  }, [bookedSlots, time]);
+  }, [bookedSlots, time, date, now]);
 
   const book = useMutation({
     mutationFn: () =>
@@ -69,7 +81,9 @@ export default function BookPage() {
   function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!childId) return toast.error("Please choose a child");
+    if (date < today) return toast.error("Please choose today or a future date");
     if (!time) return toast.error("Please pick an available time slot");
+    if (isSlotInPast(date, time)) return toast.error("That time has already passed. Please pick a later slot");
     if (bookedSlots.includes(time)) return toast.error("This slot is already booked");
     book.mutate();
   }
@@ -129,8 +143,8 @@ export default function BookPage() {
                   <Input
                     type="date"
                     value={date}
-                    min={new Date().toISOString().slice(0, 10)}
-                    onChange={(e) => setDate(e.target.value)}
+                    min={today}
+                    onChange={(e) => setDate(e.target.value < today ? today : e.target.value)}
                     className="h-12 rounded-xl bg-card"
                   />
                 </div>
@@ -144,17 +158,24 @@ export default function BookPage() {
                       </span>
                     )}
                   </div>
+                  {date === today && remainingSlots.length === 0 && (
+                    <p className="text-xs text-muted-foreground mb-2">
+                      No more slots left today. Please pick a later date.
+                    </p>
+                  )}
                   <div className="grid grid-cols-4 gap-2">
                     {TIMES.map((t) => {
                       const isBooked = bookedSlots.includes(t);
+                      const past = isPast(t);
+                      const unavailable = isBooked || past;
                       return (
                         <button
                           type="button"
                           key={t}
-                          disabled={isBooked}
+                          disabled={unavailable}
                           onClick={() => setTime(t)}
                           className={`rounded-xl py-2.5 text-sm font-medium border transition-colors flex flex-col items-center justify-center ${
-                            isBooked
+                            unavailable
                               ? "bg-muted text-muted-foreground/50 border-border cursor-not-allowed line-through"
                               : time === t
                               ? "bg-primary text-primary-foreground border-primary"
@@ -162,7 +183,11 @@ export default function BookPage() {
                           }`}
                         >
                           <span>{t}</span>
-                          {isBooked && <span className="text-[10px] no-underline font-normal">Booked</span>}
+                          {isBooked ? (
+                            <span className="text-[10px] no-underline font-normal">Booked</span>
+                          ) : past ? (
+                            <span className="text-[10px] no-underline font-normal">Passed</span>
+                          ) : null}
                         </button>
                       );
                     })}

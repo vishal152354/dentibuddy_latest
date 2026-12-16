@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { MobileShell, PageHeader } from "@/components/mobile-shell";
 import { useAuth } from "@/context/auth-context";
 import { api } from "@/lib/api";
+import { localDateISO, sortByNearest } from "@/lib/datetime";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -93,7 +94,9 @@ export default function DoctorAppointmentsPage() {
     cancelled: appointments.filter(a => a.status === 'cancelled').length,
   };
 
-  const filtered = filter === 'all' ? appointments : appointments.filter(a => a.status === filter);
+  // Today's visits on top (earliest first), then the nearest upcoming days, then past visits
+  const filtered = sortByNearest(filter === 'all' ? appointments : appointments.filter(a => a.status === filter));
+  const today = localDateISO();
 
   const tabs = [
     { key: 'pending' as const,   label: 'Pending',   count: counts.pending,   dot: true },
@@ -171,6 +174,9 @@ export default function DoctorAppointmentsPage() {
                   <div className="flex flex-wrap gap-4 text-sm text-muted-foreground mb-3">
                     <span className="flex items-center gap-1.5">
                       <Calendar className="h-3.5 w-3.5" /> {a.appointment_date}
+                      {a.appointment_date === today && (
+                        <span className="ml-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-primary/10 text-primary">Today</span>
+                      )}
                     </span>
                     <span className="flex items-center gap-1.5">
                       <Clock className="h-3.5 w-3.5" /> {a.appointment_time}

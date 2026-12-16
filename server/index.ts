@@ -541,6 +541,7 @@ app.get('/api/dentists/:id/can-review', requireAuth, async (req, res) => {
 
 app.get('/api/appointments', requireAuth, async (req, res) => {
   try {
+    await expireUnansweredAppointments();
     const appts = await Appointment.find({ parent_id: (req as any).userId })
       .populate('child_id', 'name avatar_emoji')
       .populate('dentist_id', 'name clinic_name city')
@@ -553,6 +554,13 @@ app.post('/api/appointments', requireAuth, async (req, res) => {
   const { child_id, dentist_id, appointment_date, appointment_time, reason, is_emergency } = req.body ?? {};
   if (!child_id || !dentist_id || !appointment_date || !appointment_time) {
     res.status(400).json({ error: 'child_id, dentist_id, appointment_date and appointment_time are required' }); return;
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(appointment_date)) || !/^\d{2}:\d{2}$/.test(String(appointment_time))) {
+    res.status(400).json({ error: 'appointment_date must be YYYY-MM-DD and appointment_time HH:mm' }); return;
+  }
+  // Dates/times are clinic-local (APP_TIMEZONE): only slots that haven't started yet can be booked
+  if (zonedToUtcMs(appointment_date, appointment_time, APP_TIMEZONE) <= Date.now()) {
+    res.status(400).json({ error: 'That time has already passed. Please choose a current or future slot.' }); return;
   }
   try {
     const existing = await Appointment.findOne({
@@ -863,6 +871,7 @@ app.patch('/api/doctor/profile', requireAuth, requireRole('doctor'), async (req,
 
 app.get('/api/doctor/appointments', requireAuth, requireRole('doctor'), async (req, res) => {
   try {
+    await expireUnansweredAppointments();
     const dentist = await Dentist.findOne({ user_id: (req as any).userId });
     if (!dentist) { res.status(404).json({ error: 'No dentist profile linked to this account' }); return; }
     const appts = await Appointment.find({ dentist_id: dentist._id })
@@ -898,6 +907,11 @@ app.patch('/api/doctor/appointments/:id', requireAuth, requireRole('doctor'), as
     }
     const dentist = await Dentist.findOne({ user_id: (req as any).userId });
     if (!dentist) { res.status(404).json({ error: 'No dentist profile linked' }); return; }
+    await expireUnansweredAppointments();
+    const current = await Appointment.findOne({ _id: req.params.id, dentist_id: dentist._id }).select('status decline_reason').lean() as any;
+    if (current?.status === 'cancelled' && current.decline_reason === NO_RESPONSE_REASON && status !== 'cancelled') {
+      res.status(409).json({ error: 'This request passed its appointment time without a response, so it was cancelled automatically.' }); return;
+    }
     const appt = await Appointment.findOneAndUpdate(
       { _id: req.params.id, dentist_id: dentist._id },
       { status, decline_reason: status === 'cancelled' ? String(decline_reason).trim() : null },
@@ -911,6 +925,7 @@ app.patch('/api/doctor/appointments/:id', requireAuth, requireRole('doctor'), as
 // ── PATIENT HISTORY ───────────────────────────────────────────────────────────
 app.get('/api/patient/history', requireAuth, async (req, res) => {
   try {
+    await expireUnansweredAppointments();
     const appts = await Appointment.find({ parent_id: (req as any).userId })
       .populate('child_id', 'name avatar_emoji')
       .populate('dentist_id', 'name clinic_name city specialty')
@@ -1080,6 +1095,39 @@ async function sendDueReminders() {
   }
 }
 setInterval(() => { sendDueReminders().catch((err) => console.error('Reminder job failed:', err.message)); }, 30_000).unref();
+
+// ── UNANSWERED REQUESTS ───────────────────────────────────────────────────────
+// A request the doctor never accepted can't happen once its start time has passed, so it is
+// cancelled automatically with a fixed reason the patient's Visits page recognises.
+const NO_RESPONSE_REASON = 'No response from the doctor before the appointment time';
+
+async function expireUnansweredAppointments() {
+  if (mongoose.connection.readyState !== 1) return;
+  const now = Date.now();
+  const candidates = await Appointment.find({
+    status: 'pending',
+    appointment_date: { $lte: zonedDate(now, APP_TIMEZONE) },
+  }).select('_id parent_id appointment_date appointment_time').lean();
+
+  for (const c of candidates as any[]) {
+    if (zonedToUtcMs(c.appointment_date, c.appointment_time, APP_TIMEZONE) > now) continue;
+    // Only flip it if it is still pending, so a doctor's last-second answer isn't overwritten
+    const { modifiedCount } = await Appointment.updateOne(
+      { _id: c._id, status: 'pending' },
+      { status: 'cancelled', decline_reason: NO_RESPONSE_REASON }
+    );
+    if (!modifiedCount) continue;
+    await Notification.create({
+      user_id: c.parent_id,
+      type: 'appointment_no_response',
+      title: 'Visit cancelled: no response from the doctor',
+      body: `Your ${c.appointment_date} ${formatTime12(c.appointment_time)} request wasn't answered in time. Please book again for another time.`,
+      link: '/appointments',
+      appointment_id: c._id,
+    });
+  }
+}
+setInterval(() => { expireUnansweredAppointments().catch((err) => console.error('Expiry job failed:', err.message)); }, 30_000).unref();
 
 app.get('/api/notifications', requireAuth, async (req, res) => {
   try {
