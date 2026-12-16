@@ -84,7 +84,7 @@ jobs:
           npx mocha --require tsx --reporter json --timeout 30000 \
             tests/e2e/auth.spec.ts tests/e2e/navigation.spec.ts tests/e2e/children.spec.ts \
             tests/e2e/dentists.spec.ts tests/e2e/admin.spec.ts tests/e2e/doctor.spec.ts \
-            tests/e2e/teeth-check.spec.ts tests/e2e/emergency.spec.ts tests/e2e/misc.spec.ts \
+            tests/e2e/teeth-check.spec.ts tests/e2e/misc.spec.ts \
             > tests/reports/e2e-results.json
         continue-on-error: true
 

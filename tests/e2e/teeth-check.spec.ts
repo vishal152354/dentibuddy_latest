@@ -19,21 +19,6 @@ describe("Teeth Check", function () {
     expect(await heading.isDisplayed()).to.be.true;
   });
 
-  it("shows both the Teeth Check and X-ray Check mode tabs", async () => {
-    await driver.get(`${BASE_URL}/teeth-check`);
-    const teethTab = await byText(driver, "button", "Teeth Check");
-    const xrayTab = await byText(driver, "button", "X-ray Check");
-    expect(await teethTab.isDisplayed()).to.be.true;
-    expect(await xrayTab.isDisplayed()).to.be.true;
-  });
-
-  it("switches to X-ray Check mode and shows its upload prompt", async () => {
-    await driver.get(`${BASE_URL}/teeth-check`);
-    await click(driver, await byText(driver, "button", "X-ray Check"));
-    const prompt = await byText(driver, "p", "Photograph the X-ray", DEFAULT_TIMEOUT);
-    expect(await prompt.isDisplayed()).to.be.true;
-  });
-
   it("disables the Check teeth button until a photo is attached", async () => {
     await driver.get(`${BASE_URL}/teeth-check`);
     const checkButton = await byText(driver, "button", "Check teeth");

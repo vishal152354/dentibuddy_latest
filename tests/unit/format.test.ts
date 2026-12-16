@@ -9,13 +9,13 @@ describe("fmtDentist", () => {
   it("shapes a full dentist document", () => {
     const doc = {
       _id: fakeId("a1"), name: "Dr. Test", specialty: "Pediatric Dentist",
-      clinic_name: "Test Clinic", city: "Chennai", address: "1 Main St",
+      clinic_name: "Test Clinic", city: "Chennai", address: "1 Main St", pincode: "600001",
       bio: "bio", rating: 4.5, num_reviews: 3, experience_years: 5,
       consultation_fee: 500, available_today: true, phone: "123", user_id: fakeId("u1"),
     };
     expect(fmtDentist(doc)).toEqual({
       id: "a1", name: "Dr. Test", specialty: "Pediatric Dentist",
-      clinic_name: "Test Clinic", city: "Chennai", address: "1 Main St",
+      clinic_name: "Test Clinic", city: "Chennai", address: "1 Main St", pincode: "600001",
       bio: "bio", rating: 4.5, num_reviews: 3, experience_years: 5,
       consultation_fee: 500, available_today: true, phone: "123", user_id: "u1",
     });
@@ -34,6 +34,11 @@ describe("fmtDentist", () => {
   it("passes through a null rating for an unrated new dentist", () => {
     const doc = { _id: fakeId(), name: "D", specialty: "S", clinic_name: "C", city: "Ct", address: "", bio: "", rating: null, num_reviews: 0, experience_years: 0, consultation_fee: 0, available_today: false, phone: "", user_id: null };
     expect(fmtDentist(doc).rating).toBeNull();
+  });
+
+  it("defaults pincode to an empty string when missing", () => {
+    const doc = { _id: fakeId(), name: "D", specialty: "S", clinic_name: "C", city: "Ct", address: "", bio: "", rating: null, num_reviews: 0, experience_years: 0, consultation_fee: 0, available_today: false, phone: "", user_id: null };
+    expect(fmtDentist(doc).pincode).toBe("");
   });
 });
 
@@ -82,6 +87,23 @@ describe("fmtAppt", () => {
       appointment_date: "2026-06-18", appointment_time: "09:00", reason: "", status: "pending", is_emergency: true,
     };
     expect(fmtAppt(doc).is_emergency).toBe(true);
+  });
+
+  it("defaults decline_reason to null when absent", () => {
+    const doc = {
+      _id: fakeId("appt5"), parent_id: fakeId("p1"), child_id: fakeId("c5"), dentist_id: fakeId("d5"),
+      appointment_date: "2026-06-19", appointment_time: "09:00", reason: "", status: "pending",
+    };
+    expect(fmtAppt(doc).decline_reason).toBeNull();
+  });
+
+  it("preserves an explicit decline_reason", () => {
+    const doc = {
+      _id: fakeId("appt6"), parent_id: fakeId("p1"), child_id: fakeId("c6"), dentist_id: fakeId("d6"),
+      appointment_date: "2026-06-20", appointment_time: "09:00", reason: "", status: "cancelled",
+      decline_reason: "Fully booked that day",
+    };
+    expect(fmtAppt(doc).decline_reason).toBe("Fully booked that day");
   });
 });
 

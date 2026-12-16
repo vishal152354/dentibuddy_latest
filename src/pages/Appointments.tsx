@@ -110,6 +110,11 @@ function ApptCard({ appt, onCancel, cancellable }: { appt: any; onCancel?: () =>
             </span>
           </div>
           {appt.reason && <p className="mt-1.5 text-sm text-muted-foreground italic">"{appt.reason}"</p>}
+          {appt.status === "cancelled" && appt.decline_reason && (
+            <p className="mt-1.5 text-sm text-destructive">
+              <span className="font-semibold">Dentist's reason: </span>{appt.decline_reason}
+            </p>
+          )}
         </div>
         {cancellable && (
           <button onClick={onCancel} aria-label="Cancel" className="text-muted-foreground hover:text-destructive transition-colors">

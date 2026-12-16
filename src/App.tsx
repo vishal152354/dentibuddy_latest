@@ -18,7 +18,6 @@ import DentistsPage from "@/pages/Dentists";
 import DentistDetail from "@/pages/DentistDetail";
 import DoctorPage from "@/pages/Doctor";
 import DoctorAppointmentsPage from "@/pages/DoctorAppointments";
-import EmergencyPage from "@/pages/Emergency";
 import PatientHistoryPage from "@/pages/History";
 import ProfilePage from "@/pages/Profile";
 import TeethCheckPage from "@/pages/TeethCheck";
@@ -50,7 +49,6 @@ export default function App() {
               <Route path="/dentists/:id" element={<DentistDetail />} />
               <Route path="/doctor" element={<DoctorPage />} />
               <Route path="/doctor/appointments" element={<DoctorAppointmentsPage />} />
-              <Route path="/emergency" element={<EmergencyPage />} />
               <Route path="/history" element={<PatientHistoryPage />} />
               <Route path="/profile" element={<ProfilePage />} />
               <Route path="/teeth-check" element={<TeethCheckPage />} />

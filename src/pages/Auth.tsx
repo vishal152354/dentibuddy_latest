@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { toast } from "sonner";
-import { Sparkles, Stethoscope, MessageCircle, Siren, Calendar, Eye, EyeOff } from "lucide-react";
+import { Sparkles, Stethoscope, MessageCircle, ScanFace, Calendar, Eye, EyeOff } from "lucide-react";
 
 export default function AuthPage() {
   const navigate = useNavigate();
@@ -20,6 +20,7 @@ export default function AuthPage() {
   // Doctor-only signup fields
   const [clinicName, setClinicName] = useState("");
   const [city, setCity] = useState("");
+  const [pincode, setPincode] = useState("");
   const [specialty, setSpecialty] = useState("");
 
   useEffect(() => {
@@ -50,6 +51,7 @@ export default function AuthPage() {
         await signUp(email, password, name, "doctor", {
           clinic_name: clinicName,
           city,
+          pincode,
           specialty,
         });
       } else {
@@ -86,7 +88,7 @@ export default function AuthPage() {
               { icon: <Stethoscope className="h-4 w-4" />, label: "Find dentists" },
               { icon: <MessageCircle className="h-4 w-4" />, label: "Ask Buddy AI" },
               { icon: <Calendar className="h-4 w-4" />, label: "Track visits" },
-              { icon: <Siren className="h-4 w-4" />, label: "24/7 SOS" },
+              { icon: <ScanFace className="h-4 w-4" />, label: "Teeth Check" },
             ].map((f) => (
               <div key={f.label} className="flex items-center gap-2 rounded-xl bg-white/15 px-4 py-3 text-sm font-medium backdrop-blur">
                 {f.icon} {f.label}
@@ -145,6 +147,13 @@ export default function AuthPage() {
                   <>
                     <Field label="Clinic name" value={clinicName} onChange={setClinicName} placeholder="Bright Smiles Dental" />
                     <Field label="City" value={city} onChange={setCity} placeholder="Chennai" />
+                    <Field
+                      label="Pincode (optional)"
+                      value={pincode}
+                      onChange={(v) => setPincode(v.replace(/\D/g, "").slice(0, 6))}
+                      placeholder="600001"
+                      required={false}
+                    />
                     <Field label="Specialty (optional)" value={specialty} onChange={setSpecialty} placeholder="Pediatric Dentist" required={false} />
                   </>
                 )}

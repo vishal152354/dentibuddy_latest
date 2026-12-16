@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Home, Calendar, MessageCircle, Siren, User, Stethoscope, Lightbulb, ShieldCheck, ClipboardList, History, ScanFace } from "lucide-react";
+import { Home, Calendar, MessageCircle, User, Stethoscope, Lightbulb, ShieldCheck, ClipboardList, History, ScanFace } from "lucide-react";
 import { ReactNode, useEffect } from "react";
 import { useAuth } from "@/context/auth-context";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -9,7 +9,6 @@ const patientMobileTabs = [
   { to: "/home", label: "Home", icon: Home },
   { to: "/appointments", label: "Visits", icon: Calendar },
   { to: "/chatbot", label: "Buddy", icon: MessageCircle },
-  { to: "/emergency", label: "SOS", icon: Siren },
   { to: "/profile", label: "Me", icon: User },
 ] as const;
 
@@ -20,7 +19,6 @@ const patientDesktopNav = [
   { to: "/history", label: "History", icon: History },
   { to: "/teeth-check", label: "Teeth Check", icon: ScanFace },
   { to: "/chatbot", label: "Buddy AI", icon: MessageCircle },
-  { to: "/emergency", label: "Emergency", icon: Siren },
   { to: "/tips", label: "Tips", icon: Lightbulb },
 ] as const;
 
@@ -107,19 +105,14 @@ export function MobileShell({ children, hideTabs = false }: { children: ReactNod
                 item.to === "/home" || item.to === "/doctor"
                   ? loc.pathname === item.to
                   : loc.pathname.startsWith(item.to);
-              const isEmergency = item.to === "/emergency";
               return (
                 <Link
                   key={item.to}
                   to={item.to}
                   className={`flex items-center px-1.5 xl:px-2.5 py-2 rounded-xl text-sm font-medium whitespace-nowrap transition-colors ${
-                    isEmergency
-                      ? active
-                        ? "bg-coral/15 text-coral"
-                        : "text-coral/70 hover:bg-coral/10 hover:text-coral"
-                      : active
-                        ? "bg-primary/10 text-primary"
-                        : "text-muted-foreground hover:text-foreground hover:bg-accent"
+                    active
+                      ? "bg-primary/10 text-primary"
+                      : "text-muted-foreground hover:text-foreground hover:bg-accent"
                   }`}
                 >
                   {/* Labels only (icons are used in the mobile tab bar): the header is capped at screen-xl and ten items with icons don't fit */}

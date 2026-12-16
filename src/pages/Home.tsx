@@ -5,7 +5,7 @@ import { useAuth } from "@/context/auth-context";
 import { MobileShell } from "@/components/mobile-shell";
 import { useTheme } from "@/components/theme-toggle";
 import { api } from "@/lib/api";
-import { Calendar, MessageCircle, Siren, Stethoscope, Lightbulb, Plus, ChevronRight, Star, ScanFace } from "lucide-react";
+import { Calendar, MessageCircle, Stethoscope, Lightbulb, Plus, ChevronRight, Star, ScanFace } from "lucide-react";
 
 export default function HomePage() {
   const { user } = useAuth();
@@ -92,12 +92,11 @@ export default function HomePage() {
             <PreventiveCareCard className="hidden lg:flex justify-self-center" />
 
             {/* Quick actions */}
-            <div className="grid grid-cols-4 gap-3 lg:grid-cols-2 lg:shrink-0">
+            <div className="grid grid-cols-3 gap-3 lg:grid-cols-2 lg:shrink-0">
               <Quick to="/dentists" icon={<Stethoscope className="h-5 w-5" />} label="Dentists" tone="bg-secondary text-primary" />
               <Quick to="/chatbot" icon={<MessageCircle className="h-5 w-5" />} label="Buddy AI" tone="bg-mint text-mint-foreground" />
-              <Quick to="/emergency" icon={<Siren className="h-5 w-5" />} label="Emergency" tone="bg-coral text-coral-foreground" />
               <Quick to="/tips" icon={<Lightbulb className="h-5 w-5" />} label="Tips" tone="bg-sunshine text-sunshine-foreground" />
-              <Link to="/teeth-check" className="col-span-4 lg:col-span-2 flex items-center gap-3 rounded-2xl bg-card border border-border p-3 shadow-[var(--shadow-card)] hover:border-primary transition-colors">
+              <Link to="/teeth-check" className="col-span-3 lg:col-span-2 flex items-center gap-3 rounded-2xl bg-card border border-border p-3 shadow-[var(--shadow-card)] hover:border-primary transition-colors">
                 <span className="h-10 w-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0"><ScanFace className="h-5 w-5" /></span>
                 <span className="min-w-0">
                   <span className="block text-sm font-semibold">Teeth Check</span>

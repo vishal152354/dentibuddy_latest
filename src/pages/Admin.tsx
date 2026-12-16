@@ -23,6 +23,7 @@ interface Doctor {
   clinic_name: string;
   city: string;
   address: string;
+  pincode: string;
   bio: string;
   rating: number;
   experience_years: number;
@@ -34,7 +35,7 @@ interface Doctor {
 
 const EMPTY_FORM = {
   name: '', specialty: 'Pediatric Dentist', clinic_name: '', city: '',
-  address: '', bio: '', rating: '4.5', experience_years: '5',
+  address: '', pincode: '', bio: '', rating: '4.5', experience_years: '5',
   consultation_fee: '500', available_today: false, phone: '',
   login_email: '', login_password: '', new_password: '',
 };
@@ -89,7 +90,7 @@ export default function AdminPage() {
   function openEdit(d: Doctor) {
     setForm({
       name: d.name, specialty: d.specialty, clinic_name: d.clinic_name,
-      city: d.city, address: d.address, bio: d.bio,
+      city: d.city, address: d.address, pincode: d.pincode, bio: d.bio,
       rating: String(d.rating), experience_years: String(d.experience_years),
       consultation_fee: String(d.consultation_fee),
       available_today: d.available_today, phone: d.phone,
@@ -105,7 +106,7 @@ export default function AdminPage() {
     e.preventDefault();
     const base = {
       name: form.name, specialty: form.specialty, clinic_name: form.clinic_name,
-      city: form.city, address: form.address, bio: form.bio,
+      city: form.city, address: form.address, pincode: form.pincode, bio: form.bio,
       rating: parseFloat(form.rating) || 4.5,
       experience_years: parseInt(form.experience_years) || 5,
       consultation_fee: parseInt(form.consultation_fee) || 500,
@@ -236,7 +237,15 @@ export default function AdminPage() {
                   <Field label="Clinic name *" value={form.clinic_name} onChange={(v) => setForm(f => ({ ...f, clinic_name: v }))} placeholder="SmileCare Kids" required />
                   <Field label="City *" value={form.city} onChange={(v) => setForm(f => ({ ...f, city: v }))} placeholder="Mumbai" required />
                 </div>
-                <Field label="Address" value={form.address} onChange={(v) => setForm(f => ({ ...f, address: v }))} placeholder="12 Marine Drive" />
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Address" value={form.address} onChange={(v) => setForm(f => ({ ...f, address: v }))} placeholder="12 Marine Drive" />
+                  <Field
+                    label="Pincode"
+                    value={form.pincode}
+                    onChange={(v) => setForm(f => ({ ...f, pincode: v.replace(/\D/g, '').slice(0, 6) }))}
+                    placeholder="400001"
+                  />
+                </div>
                 <div className="space-y-1.5">
                   <Label className="text-sm font-medium">Bio</Label>
                   <Textarea value={form.bio} onChange={(e) => setForm(f => ({ ...f, bio: e.target.value }))} placeholder="Brief introduction…" rows={2} className="rounded-xl bg-card resize-none" />

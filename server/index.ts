@@ -10,6 +10,7 @@ import { percentile, summarize } from './lib/metrics.js';
 import { HABIT_IDS, STREAK_MIN_HABITS, BADGES, streakSummary } from './lib/habits.js';
 import { SYMPTOMS, TEETH_LOW_CONFIDENCE, ALIGNMENT_LOW_CONFIDENCE, decideTeethCheckCategory } from './lib/teeth-check-logic.js';
 import { fmtDentist, fmtAppt, fmtNotification } from './lib/format.js';
+import { lookupPincode, haversineKm } from './lib/geo.js';
 
 // ── Schemas (inline to avoid ESM/CJS boundary issues) ────────────────────────
 const UserSchema = new mongoose.Schema(
@@ -19,6 +20,7 @@ const UserSchema = new mongoose.Schema(
     full_name: { type: String, default: '' },
     role: { type: String, enum: ['admin', 'doctor', 'patient'], default: 'patient' },
     city: { type: String, default: '' },
+    pincode: { type: String, default: '' },
   },
   { timestamps: true }
 );
@@ -40,6 +42,7 @@ const DentistSchema = new mongoose.Schema(
     clinic_name: { type: String, required: true },
     city: { type: String, required: true },
     address: { type: String, default: '' },
+    pincode: { type: String, default: '' },
     bio: { type: String, default: '' },
     rating: { type: Number, default: 4.5, min: 0, max: 5 },
     num_reviews: { type: Number, default: 0 },
@@ -64,6 +67,7 @@ const AppointmentSchema = new mongoose.Schema(
     reason: { type: String, default: '' },
     status: { type: String, enum: ['pending', 'confirmed', 'cancelled', 'completed'], default: 'pending' },
     is_emergency: { type: Boolean, default: false },
+    decline_reason: { type: String, default: null }, // required from the doctor whenever they set status to 'cancelled'
     reminder_sent_at: { type: Date, default: null }, // set once the 15-minute reminder has gone out
   },
   { timestamps: true }
@@ -252,7 +256,7 @@ app.post('/api/metrics/web', (req, res) => {
 
 // ── AUTH ─────────────────────────────────────────────────────────────────────
 app.post('/api/auth/register', async (req, res) => {
-  const { email, password, full_name, role: rawRole, clinic_name, city, specialty } = req.body ?? {};
+  const { email, password, full_name, role: rawRole, clinic_name, city, pincode, specialty } = req.body ?? {};
   if (!email || !password) { res.status(400).json({ error: 'Email and password are required' }); return; }
   if (password.length < 6) { res.status(400).json({ error: 'Password must be at least 6 characters' }); return; }
 
@@ -283,6 +287,7 @@ app.post('/api/auth/register', async (req, res) => {
         name: (full_name ?? '').trim() || 'Doctor',
         clinic_name: clinic_name.trim(),
         city: city.trim(),
+        pincode: (pincode ?? '').trim(),
         specialty: specialty?.trim() || 'Pediatric Dentist',
         rating: null, // new dentists have no rating yet — shown as "New" rather than a fabricated score
         self_registered: true,
@@ -316,7 +321,10 @@ app.get('/api/auth/me', requireAuth, async (req, res) => {
   try {
     const user = await User.findById((req as any).userId).select('-password');
     if (!user) { res.status(404).json({ error: 'User not found' }); return; }
-    res.json({ id: user._id.toString(), email: user.email, full_name: user.full_name, role: user.role, city: user.city ?? '' });
+    res.json({
+      id: user._id.toString(), email: user.email, full_name: user.full_name, role: user.role,
+      city: user.city ?? '', pincode: (user as any).pincode ?? '',
+    });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
@@ -324,14 +332,16 @@ app.get('/api/auth/me', requireAuth, async (req, res) => {
 
 app.patch('/api/auth/me', requireAuth, async (req, res) => {
   try {
-    const { city } = req.body ?? {};
-    const user = await User.findByIdAndUpdate(
-      (req as any).userId,
-      { city: (city ?? '').trim() },
-      { new: true }
-    ).select('-password');
+    const { city, pincode } = req.body ?? {};
+    const update: any = {};
+    if (city !== undefined) update.city = String(city).trim();
+    if (pincode !== undefined) update.pincode = String(pincode).trim();
+    const user = await User.findByIdAndUpdate((req as any).userId, update, { new: true }).select('-password');
     if (!user) { res.status(404).json({ error: 'User not found' }); return; }
-    res.json({ id: user._id.toString(), email: user.email, full_name: user.full_name, role: user.role, city: user.city ?? '' });
+    res.json({
+      id: user._id.toString(), email: user.email, full_name: user.full_name, role: user.role,
+      city: user.city ?? '', pincode: (user as any).pincode ?? '',
+    });
   } catch (err: any) { res.status(500).json({ error: err.message }); }
 });
 
@@ -376,14 +386,36 @@ app.delete('/api/children/:id', requireAuth, async (req, res) => {
 // ── DENTISTS ──────────────────────────────────────────────────────────────────
 app.get('/api/dentists', async (req, res) => {
   try {
-    const { city } = req.query;
+    const { city, pincode } = req.query;
     // Only surface dentists who signed up through the website — bookings must reach a real doctor.
     const filter: any = { self_registered: true };
     if (city && typeof city === 'string' && city.trim()) {
       filter.city = { $regex: new RegExp(city.trim(), 'i') };
     }
     const dentists = await Dentist.find(filter).sort({ rating: -1 });
-    res.json(dentists.map(fmtDentist));
+    const formatted = dentists.map(fmtDentist);
+
+    // Pincode given: attach a straight-line distance to every dentist whose own pincode is
+    // known, and sort nearest-first. Dentists with an unrecognised/missing pincode are kept
+    // (distance_km: null) rather than dropped, so the list never goes empty just because a
+    // profile hasn't set one yet.
+    if (pincode && typeof pincode === 'string') {
+      const origin = lookupPincode(pincode.trim());
+      if (origin) {
+        const withDistance = formatted.map((d) => {
+          const here = d.pincode ? lookupPincode(d.pincode) : null;
+          return { ...d, distance_km: here ? Math.round(haversineKm(origin, here) * 10) / 10 : null };
+        });
+        withDistance.sort((a, b) => {
+          if (a.distance_km === null) return 1;
+          if (b.distance_km === null) return -1;
+          return a.distance_km - b.distance_km;
+        });
+        res.json(withDistance);
+        return;
+      }
+    }
+    res.json(formatted);
   } catch (err: any) { res.status(500).json({ error: err.message }); }
 });
 
@@ -563,7 +595,7 @@ app.get('/api/admin/doctors', requireAuth, requireRole('admin'), async (_req, re
 });
 
 app.post('/api/admin/doctors', requireAuth, requireRole('admin'), async (req, res) => {
-  const { name, specialty, clinic_name, city, address, bio, rating, experience_years, consultation_fee, available_today, phone, login_email, login_password } = req.body ?? {};
+  const { name, specialty, clinic_name, city, address, pincode, bio, rating, experience_years, consultation_fee, available_today, phone, login_email, login_password } = req.body ?? {};
   if (!name?.trim() || !clinic_name?.trim() || !city?.trim()) {
     res.status(400).json({ error: 'name, clinic_name, and city are required' }); return;
   }
@@ -581,7 +613,7 @@ app.post('/api/admin/doctors', requireAuth, requireRole('admin'), async (req, re
     const dentist = await Dentist.create({
       name: name.trim(), specialty: specialty || 'Pediatric Dentist',
       clinic_name: clinic_name.trim(), city: city.trim(),
-      address: address || '', bio: bio || '',
+      address: address || '', pincode: pincode || '', bio: bio || '',
       rating: rating ?? 4.5, experience_years: experience_years ?? 5,
       consultation_fee: consultation_fee ?? 500,
       available_today: available_today ?? false,
@@ -592,7 +624,7 @@ app.post('/api/admin/doctors', requireAuth, requireRole('admin'), async (req, re
 });
 
 app.put('/api/admin/doctors/:id', requireAuth, requireRole('admin'), async (req, res) => {
-  const { name, specialty, clinic_name, city, address, bio, rating, experience_years, consultation_fee, available_today, phone, login_password } = req.body ?? {};
+  const { name, specialty, clinic_name, city, address, pincode, bio, rating, experience_years, consultation_fee, available_today, phone, login_password } = req.body ?? {};
   try {
     const update: any = {};
     if (name !== undefined) update.name = name;
@@ -600,6 +632,7 @@ app.put('/api/admin/doctors/:id', requireAuth, requireRole('admin'), async (req,
     if (clinic_name !== undefined) update.clinic_name = clinic_name;
     if (city !== undefined) update.city = city;
     if (address !== undefined) update.address = address;
+    if (pincode !== undefined) update.pincode = pincode;
     if (bio !== undefined) update.bio = bio;
     if (rating !== undefined) update.rating = rating;
     if (experience_years !== undefined) update.experience_years = experience_years;
@@ -808,6 +841,7 @@ app.patch('/api/doctor/profile', requireAuth, requireRole('doctor'), async (req,
     if (city !== undefined) dentist.city = city;
     if (str(b.specialty) !== undefined) dentist.specialty = str(b.specialty) || 'Pediatric Dentist';
     if (b.address !== undefined) dentist.address = str(b.address) ?? '';
+    if (b.pincode !== undefined) dentist.pincode = str(b.pincode) ?? '';
     if (b.bio !== undefined) dentist.bio = str(b.bio) ?? '';
     if (b.phone !== undefined) dentist.phone = str(b.phone) ?? '';
     if (b.consultation_fee !== undefined) {
@@ -847,6 +881,7 @@ app.get('/api/doctor/appointments', requireAuth, requireRole('doctor'), async (r
         reason: a.reason,
         status: a.status,
         is_emergency: a.is_emergency ?? false,
+        decline_reason: a.decline_reason ?? null,
         created_at: a.createdAt,
       };
     }));
@@ -855,15 +890,21 @@ app.get('/api/doctor/appointments', requireAuth, requireRole('doctor'), async (r
 
 app.patch('/api/doctor/appointments/:id', requireAuth, requireRole('doctor'), async (req, res) => {
   try {
+    const { status, decline_reason } = req.body ?? {};
+    // A doctor cancelling an appointment - whether declining a pending request or cancelling
+    // one already confirmed - must say why, so the patient isn't left with just "cancelled".
+    if (status === 'cancelled' && !String(decline_reason ?? '').trim()) {
+      res.status(400).json({ error: 'A reason is required when declining or cancelling an appointment' }); return;
+    }
     const dentist = await Dentist.findOne({ user_id: (req as any).userId });
     if (!dentist) { res.status(404).json({ error: 'No dentist profile linked' }); return; }
     const appt = await Appointment.findOneAndUpdate(
       { _id: req.params.id, dentist_id: dentist._id },
-      { status: req.body.status },
+      { status, decline_reason: status === 'cancelled' ? String(decline_reason).trim() : null },
       { new: true }
     );
     if (!appt) { res.status(404).json({ error: 'Appointment not found' }); return; }
-    res.json({ id: appt._id.toString(), status: appt.status });
+    res.json({ id: appt._id.toString(), status: appt.status, decline_reason: appt.decline_reason ?? null });
   } catch (err: any) { res.status(500).json({ error: err.message }); }
 });
 

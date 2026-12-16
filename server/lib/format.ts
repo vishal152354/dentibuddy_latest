@@ -4,7 +4,7 @@
 export function fmtDentist(d: any) {
   return {
     id: d._id.toString(), name: d.name, specialty: d.specialty,
-    clinic_name: d.clinic_name, city: d.city, address: d.address,
+    clinic_name: d.clinic_name, city: d.city, address: d.address, pincode: d.pincode ?? '',
     bio: d.bio, rating: d.rating, num_reviews: d.num_reviews ?? 0, experience_years: d.experience_years,
     consultation_fee: d.consultation_fee, available_today: d.available_today,
     phone: d.phone, user_id: d.user_id?.toString() ?? null,
@@ -24,6 +24,7 @@ export function fmtAppt(a: any) {
     reason: a.reason,
     status: a.status,
     is_emergency: a.is_emergency ?? false,
+    decline_reason: a.decline_reason ?? null,
     created_at: a.createdAt,
     children: child?._id ? { name: child.name, avatar_emoji: child.avatar_emoji } : null,
     dentists: dentist?._id ? { name: dentist.name, clinic_name: dentist.clinic_name, city: dentist.city } : null,

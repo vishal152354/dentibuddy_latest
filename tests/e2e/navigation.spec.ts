@@ -15,7 +15,7 @@ describe("Role-based navigation", function () {
     const links = await driver.findElements(By.css("nav a"));
     const hrefs = await Promise.all(links.map((l) => l.getAttribute("href")));
     expect(hrefs.some((h) => h?.includes("/dentists"))).to.be.true;
-    expect(hrefs.some((h) => h?.includes("/emergency"))).to.be.true;
+    expect(hrefs.some((h) => h?.includes("/emergency"))).to.be.false;
     expect(hrefs.some((h) => h?.includes("/admin"))).to.be.false;
   });
 

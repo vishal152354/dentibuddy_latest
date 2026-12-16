@@ -12,6 +12,8 @@ export default function DentistsPage() {
   const [q, setQ] = useState("");
   // Pre-select the patient's saved city; normalise to title-case for matching
   const [selectedCity, setSelectedCity] = useState<string>(user?.city?.trim() ?? "");
+  const [pincodeInput, setPincodeInput] = useState<string>(user?.pincode ?? "");
+  const [activePincode, setActivePincode] = useState<string>(user?.pincode ?? "");
 
   const { data: cities = [] } = useQuery<string[]>({
     queryKey: ["dentist-cities"],
@@ -19,8 +21,14 @@ export default function DentistsPage() {
   });
 
   const { data = [], isLoading } = useQuery({
-    queryKey: ["dentists", selectedCity],
-    queryFn: () => api.get<any[]>(`/dentists${selectedCity ? `?city=${encodeURIComponent(selectedCity)}` : ""}`),
+    queryKey: ["dentists", selectedCity, activePincode],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (selectedCity) params.set("city", selectedCity);
+      if (activePincode) params.set("pincode", activePincode);
+      const qs = params.toString();
+      return api.get<any[]>(`/dentists${qs ? `?${qs}` : ""}`);
+    },
   });
 
   const filtered = (data as any[]).filter((d: any) => {
@@ -78,6 +86,39 @@ export default function DentistsPage() {
           </div>
         </div>
 
+        {/* Pincode-based nearby search */}
+        <div className="mb-5">
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2.5">Find nearby by pincode</p>
+          <form
+            onSubmit={(e) => { e.preventDefault(); setActivePincode(pincodeInput); }}
+            className="flex gap-2 max-w-sm"
+          >
+            <Input
+              value={pincodeInput}
+              onChange={(e) => setPincodeInput(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              inputMode="numeric"
+              placeholder="e.g. 600001"
+              className="h-10 rounded-xl bg-card"
+            />
+            <button
+              type="submit"
+              disabled={pincodeInput.length !== 6}
+              className="shrink-0 text-sm font-medium px-4 h-10 rounded-xl bg-primary text-primary-foreground disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Search
+            </button>
+            {activePincode && (
+              <button
+                type="button"
+                onClick={() => { setPincodeInput(""); setActivePincode(""); }}
+                className="shrink-0 text-sm font-medium px-3 h-10 rounded-xl border border-border text-muted-foreground hover:text-foreground"
+              >
+                Clear
+              </button>
+            )}
+          </form>
+        </div>
+
         {selectedCity && (
           <p className="text-sm text-muted-foreground mb-4 flex items-center gap-1.5">
             <MapPin className="h-3.5 w-3.5 shrink-0" />
@@ -121,6 +162,9 @@ export default function DentistsPage() {
                     </div>
                     <p className="text-sm text-muted-foreground flex items-center gap-1 mb-2">
                       <MapPin className="h-3.5 w-3.5 shrink-0" /> {d.clinic_name} · {d.city}
+                      {activePincode && typeof d.distance_km === "number" && (
+                        <span className="ml-1 text-xs font-semibold text-primary">· {d.distance_km} km away</span>
+                      )}
                     </p>
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-3 text-sm">

@@ -7,6 +7,7 @@ export interface AuthUser {
   full_name?: string;
   role: 'admin' | 'doctor' | 'patient';
   city: string;
+  pincode: string;
 }
 
 interface AuthCtx {
@@ -18,7 +19,7 @@ interface AuthCtx {
     password: string,
     full_name: string,
     role?: 'patient' | 'doctor',
-    doctorInfo?: { clinic_name: string; city: string; specialty?: string },
+    doctorInfo?: { clinic_name: string; city: string; pincode?: string; specialty?: string },
   ) => Promise<void>;
   signOut: () => void;
   refreshUser: () => Promise<void>;
@@ -58,7 +59,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     password: string,
     full_name: string,
     role: 'patient' | 'doctor' = 'patient',
-    doctorInfo?: { clinic_name: string; city: string; specialty?: string },
+    doctorInfo?: { clinic_name: string; city: string; pincode?: string; specialty?: string },
   ) {
     const { token, user: u } = await api.post<{ token: string; user: AuthUser }>('/auth/register', {
       email,

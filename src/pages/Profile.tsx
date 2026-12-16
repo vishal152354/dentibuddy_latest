@@ -16,11 +16,13 @@ export default function ProfilePage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [selectedCity, setSelectedCity] = useState(user?.city ?? '');
+  const [pincode, setPincode] = useState(user?.pincode ?? '');
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
     setSelectedCity(user?.city ?? '');
-  }, [user?.city]);
+    setPincode(user?.pincode ?? '');
+  }, [user?.city, user?.pincode]);
 
   const { data: children = [] } = useQuery({
     queryKey: ["children", user?.id],
@@ -35,7 +37,7 @@ export default function ProfilePage() {
   });
 
   const cityMutation = useMutation({
-    mutationFn: (city: string) => api.patch('/auth/me', { city }),
+    mutationFn: () => api.patch('/auth/me', { city: selectedCity, pincode }),
     onSuccess: async () => {
       await refreshUser();
       qc.invalidateQueries({ queryKey: ['dentists'] });
@@ -87,8 +89,18 @@ export default function ProfilePage() {
                   <p className="font-semibold text-sm">My Location</p>
                 </div>
                 <p className="text-xs text-muted-foreground mb-3">
-                  Set your city so only doctors near you show up when you search.
+                  Set your city and pincode so nearby doctors show up when you search.
                 </p>
+                <div className="mb-4">
+                  <label className="text-xs font-medium text-muted-foreground mb-1.5 block">Pincode</label>
+                  <Input
+                    value={pincode}
+                    onChange={(e) => setPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    inputMode="numeric"
+                    placeholder="e.g. 600001"
+                    className="h-10 rounded-xl bg-background"
+                  />
+                </div>
                 <div className="flex flex-wrap gap-2 mb-4">
                   <button
                     onClick={() => setSelectedCity('')}
@@ -117,7 +129,7 @@ export default function ProfilePage() {
                 <Button
                   size="sm"
                   className={`w-full rounded-xl gap-1.5 ${saved ? 'bg-green-600 hover:bg-green-700' : ''}`}
-                  onClick={() => cityMutation.mutate(selectedCity)}
+                  onClick={() => cityMutation.mutate()}
                   disabled={cityMutation.isPending}
                 >
                   {saved ? <><Check className="h-3.5 w-3.5" /> Saved!</> :
@@ -169,6 +181,7 @@ interface ClinicForm {
   specialty: string;
   city: string;
   address: string;
+  pincode: string;
   phone: string;
   consultation_fee: number | string;
   experience_years: number | string;
@@ -192,6 +205,7 @@ function DoctorClinicEditor() {
       specialty: profile.specialty ?? "",
       city: profile.city ?? "",
       address: profile.address ?? "",
+      pincode: profile.pincode ?? "",
       phone: profile.phone ?? "",
       consultation_fee: profile.consultation_fee ?? 0,
       experience_years: profile.experience_years ?? 0,
@@ -255,6 +269,15 @@ function DoctorClinicEditor() {
         </FormField>
         <FormField label="Address">
           <Input value={form.address} onChange={(e) => set("address", e.target.value)} className="h-11 rounded-xl bg-background" placeholder="12 MG Road" />
+        </FormField>
+        <FormField label="Pincode">
+          <Input
+            value={form.pincode}
+            onChange={(e) => set("pincode", e.target.value.replace(/\D/g, "").slice(0, 6))}
+            inputMode="numeric"
+            className="h-11 rounded-xl bg-background"
+            placeholder="600001"
+          />
         </FormField>
       </div>
 

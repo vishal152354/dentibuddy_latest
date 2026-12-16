@@ -5,6 +5,10 @@ import { MobileShell, PageHeader } from "@/components/mobile-shell";
 import { useAuth } from "@/context/auth-context";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
+} from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { Calendar, Clock, User, CheckCircle, XCircle, ClipboardList, ThumbsUp } from "lucide-react";
 
@@ -17,6 +21,7 @@ interface DoctorAppt {
   reason: string;
   status: 'pending' | 'confirmed' | 'cancelled' | 'completed';
   is_emergency?: boolean;
+  decline_reason?: string | null;
   created_at: string;
 }
 
@@ -32,6 +37,9 @@ export default function DoctorAppointmentsPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [filter, setFilter] = useState<'all' | 'pending' | 'confirmed' | 'completed' | 'cancelled'>('pending');
+  const [declineTarget, setDeclineTarget] = useState<{ id: string; isDecline: boolean } | null>(null);
+  const [declineReason, setDeclineReason] = useState('');
+  const [declineError, setDeclineError] = useState('');
 
   useEffect(() => {
     if (user && user.role !== 'doctor') navigate('/home');
@@ -50,15 +58,33 @@ export default function DoctorAppointmentsPage() {
   });
 
   const statusMutation = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: string }) =>
-      api.patch(`/doctor/appointments/${id}`, { status }),
+    mutationFn: ({ id, status, decline_reason }: { id: string; status: string; decline_reason?: string }) =>
+      api.patch(`/doctor/appointments/${id}`, { status, decline_reason }),
     onSuccess: (_, vars) => {
       qc.invalidateQueries({ queryKey: ['doctor-appointments'] });
       const msgs: Record<string, string> = { confirmed: 'Appointment accepted', completed: 'Marked as completed', cancelled: 'Appointment cancelled' };
       toast.success(msgs[vars.status] ?? 'Updated');
+      setDeclineTarget(null);
+      setDeclineReason('');
+      setDeclineError('');
     },
     onError: (e: any) => toast.error(e.message ?? 'Failed to update'),
   });
+
+  function openDeclineDialog(id: string, isDecline: boolean) {
+    setDeclineTarget({ id, isDecline });
+    setDeclineReason('');
+    setDeclineError('');
+  }
+
+  function submitDecline() {
+    if (!declineTarget) return;
+    if (!declineReason.trim()) {
+      setDeclineError('Please enter a reason before continuing.');
+      return;
+    }
+    statusMutation.mutate({ id: declineTarget.id, status: 'cancelled', decline_reason: declineReason.trim() });
+  }
 
   const counts = {
     pending:   appointments.filter(a => a.status === 'pending').length,
@@ -157,6 +183,12 @@ export default function DoctorAppointmentsPage() {
                     </p>
                   )}
 
+                  {a.status === 'cancelled' && a.decline_reason && (
+                    <p className="text-sm text-destructive bg-destructive/10 rounded-xl px-3 py-2 mb-3">
+                      <span className="font-semibold">Reason: </span>{a.decline_reason}
+                    </p>
+                  )}
+
                   {/* Action buttons based on current status */}
                   {a.status === 'pending' && (
                     <div className="flex gap-2 pt-3 border-t border-border">
@@ -172,7 +204,7 @@ export default function DoctorAppointmentsPage() {
                         size="sm"
                         variant="outline"
                         className="flex-1 rounded-xl gap-1.5 text-destructive border-destructive/30 hover:bg-destructive/10"
-                        onClick={() => statusMutation.mutate({ id: a.id, status: 'cancelled' })}
+                        onClick={() => openDeclineDialog(a.id, true)}
                         disabled={statusMutation.isPending}
                       >
                         <XCircle className="h-3.5 w-3.5" /> Decline
@@ -194,7 +226,7 @@ export default function DoctorAppointmentsPage() {
                         size="sm"
                         variant="outline"
                         className="flex-1 rounded-xl gap-1.5 text-destructive border-destructive/30 hover:bg-destructive/10"
-                        onClick={() => statusMutation.mutate({ id: a.id, status: 'cancelled' })}
+                        onClick={() => openDeclineDialog(a.id, false)}
                         disabled={statusMutation.isPending}
                       >
                         <XCircle className="h-3.5 w-3.5" /> Cancel
@@ -207,6 +239,32 @@ export default function DoctorAppointmentsPage() {
           </div>
         )}
       </div>
+
+      <Dialog open={!!declineTarget} onOpenChange={(open) => { if (!open) setDeclineTarget(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{declineTarget?.isDecline ? 'Decline this appointment' : 'Cancel this appointment'}</DialogTitle>
+            <DialogDescription>
+              Let the patient know why, so they aren't left wondering.
+            </DialogDescription>
+          </DialogHeader>
+          <Textarea
+            value={declineReason}
+            onChange={(e) => { setDeclineReason(e.target.value); if (declineError) setDeclineError(''); }}
+            placeholder="e.g. fully booked that day, outside our specialty, clinic closed…"
+            className="rounded-xl min-h-[90px]"
+          />
+          {declineError && <p className="text-sm text-destructive">{declineError}</p>}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeclineTarget(null)} disabled={statusMutation.isPending}>
+              Back
+            </Button>
+            <Button onClick={submitDecline} disabled={statusMutation.isPending} className="gap-1.5">
+              <XCircle className="h-3.5 w-3.5" /> {declineTarget?.isDecline ? 'Decline with reason' : 'Cancel with reason'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </MobileShell>
   );
 }

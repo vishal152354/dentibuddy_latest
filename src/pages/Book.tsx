@@ -1,4 +1,4 @@
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, useEffect } from "react";
 import { useAuth } from "@/context/auth-context";
@@ -8,15 +8,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { ArrowLeft, Star, MapPin, BadgeCheck, Siren, AlertCircle } from "lucide-react";
+import { ArrowLeft, Star, MapPin, BadgeCheck, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
 
 const TIMES = ["09:00", "10:00", "11:00", "12:00", "15:00", "16:00", "17:00", "18:00"];
 
 export default function BookPage() {
   const { dentistId = "" } = useParams<{ dentistId: string }>();
-  const [searchParams] = useSearchParams();
-  const emergencyRequested = searchParams.get("emergency") === "true";
   const navigate = useNavigate();
   const { user } = useAuth();
   const qc = useQueryClient();
@@ -36,15 +34,6 @@ export default function BookPage() {
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [time, setTime] = useState("");
   const [reason, setReason] = useState("");
-  const [isEmergency, setIsEmergency] = useState(emergencyRequested);
-
-  useEffect(() => {
-    if (emergencyRequested) {
-      setIsEmergency(true);
-      if (!reason) setReason("🚨 Urgent Emergency Dental Visit");
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [emergencyRequested]);
 
   const { data: bookedSlots = [] } = useQuery<string[]>({
     queryKey: ["booked-slots", dentistId, date],
@@ -67,10 +56,9 @@ export default function BookPage() {
         appointment_date: date,
         appointment_time: time,
         reason,
-        is_emergency: isEmergency,
       }),
     onSuccess: () => {
-      toast.success(isEmergency ? "Emergency visit requested! 🚨" : "Visit booked! 🎉");
+      toast.success("Visit booked! 🎉");
       qc.invalidateQueries({ queryKey: ["appointments"] });
       qc.invalidateQueries({ queryKey: ["booked-slots", dentistId, date] });
       navigate("/appointments");
@@ -95,25 +83,6 @@ export default function BookPage() {
         >
           <ArrowLeft className="h-4 w-4" /> Back to dentist
         </button>
-
-        {isEmergency && (
-          <div className="mb-6 rounded-2xl bg-coral/15 border border-coral/30 p-4 text-coral-foreground flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <Siren className="h-6 w-6 text-coral shrink-0 animate-pulse" />
-              <div>
-                <p className="font-bold text-sm">Emergency Priority Booking</p>
-                <p className="text-xs text-muted-foreground">This request will be marked as high priority for the dentist.</p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setIsEmergency(false)}
-              className="text-xs font-semibold underline text-muted-foreground hover:text-foreground"
-            >
-              Switch to normal
-            </button>
-          </div>
-        )}
 
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-6 lg:gap-10 items-start">
           {/* Left: Booking form */}
@@ -211,21 +180,8 @@ export default function BookPage() {
                 />
               </div>
 
-              <div className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  id="urgent-check"
-                  checked={isEmergency}
-                  onChange={(e) => setIsEmergency(e.target.checked)}
-                  className="h-4 w-4 rounded border-border text-primary focus:ring-primary"
-                />
-                <label htmlFor="urgent-check" className="text-sm font-medium text-muted-foreground cursor-pointer">
-                  Mark as High-Priority Emergency Booking 🚨
-                </label>
-              </div>
-
               <Button disabled={book.isPending} className="w-full h-12 rounded-2xl shadow-[var(--shadow-soft)] text-base" size="lg">
-                {book.isPending ? "Booking…" : isEmergency ? "Request Emergency Visit →" : "Confirm booking →"}
+                {book.isPending ? "Booking…" : "Confirm booking →"}
               </Button>
             </form>
           </div>
