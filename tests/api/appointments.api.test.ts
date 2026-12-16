@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { api, loginAs } from "./helpers/client.js";
+import { uniqueDate } from "./helpers/fixtures.js";
 
 let token: string;
 let dentistId: string;
@@ -38,10 +39,11 @@ describe("POST /api/appointments", () => {
   });
 
   it("rejects a double-booking of the same dentist/date/time", async () => {
-    const { status, body } = await api("/api/appointments", {
-      method: "POST", token,
-      body: { child_id: childId, dentist_id: dentistId, appointment_date: "2027-03-15", appointment_time: "09:00" },
-    });
+    // Book a fresh slot first so this test doesn't depend on data left behind by earlier runs
+    const slot = { child_id: childId, dentist_id: dentistId, appointment_date: uniqueDate(), appointment_time: "09:00" };
+    const first = await api("/api/appointments", { method: "POST", token, body: slot });
+    expect(first.status).toBe(201);
+    const { status, body } = await api("/api/appointments", { method: "POST", token, body: slot });
     expect(status).toBe(400);
     expect(body.error).toMatch(/already booked/i);
   });
