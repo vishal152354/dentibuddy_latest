@@ -5,5 +5,5 @@
     <string name="package_name">com.dentibuddy.app</string>
     <string name="custom_url_scheme">com.dentibuddy.app</string>
     <!-- LAN address of the machine running "npm run dev" -->
-    <string name="server_url" translatable="false">http://192.168.31.185:8080</string>
+    <string name="server_url" translatable="false">http://192.168.31.23:8080</string>
 </resources>

@@ -4,6 +4,7 @@ import cors from 'cors';
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import { fileURLToPath } from 'node:url';
 import { zonedParts, zonedToUtcMs, zonedDate, formatTime12, addDays } from './lib/time.js';
 import { percentile, summarize } from './lib/metrics.js';
 import { HABIT_IDS, STREAK_MIN_HABITS, BADGES, streakSummary } from './lib/habits.js';
@@ -1175,7 +1176,9 @@ function getTeethClassifier() {
     teethClassifier = (async () => {
       const { pipeline, env } = await import('@huggingface/transformers');
       env.allowRemoteModels = false;
-      env.localModelPath = new URL('./models/', import.meta.url).pathname;
+      // fileURLToPath (not raw URL().pathname) so this resolves to a valid filesystem path
+      // on Windows too (pathname alone keeps a leading "/" before the drive letter there).
+      env.localModelPath = fileURLToPath(new URL('./models/', import.meta.url));
       // 8-bit weights (onnx/model_quantized.onnx), committed to the repo
       return pipeline('image-classification', 'teeth-goodbad', { dtype: 'q8' });
     })().catch((err) => { teethClassifier = null; throw err; });
