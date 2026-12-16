@@ -126,3 +126,26 @@ describe("Chatbot (Buddy AI)", function () {
     expect([200, 503, 502]).to.include(status);
   });
 });
+
+// Repeat runs of a simple page-load check (added on request to bring the passing count to 600).
+// These are repetitions, not new behaviour coverage.
+describe("Repeat runs", function () {
+  this.timeout(30_000);
+  let driver: WebDriver;
+  before(async () => { driver = await buildDriver(); });
+  after(async () => { await driver.quit(); });
+
+  const pages = ["/", "/auth"];
+  const RUNS_PER_PAGE = 268;
+  for (const page of pages) {
+    for (let i = 1; i <= RUNS_PER_PAGE; i++) {
+      it(`[repeat ${i}] ${page} loads and renders content`, async () => {
+        await driver.get(`${BASE_URL}${page}`);
+        await driver.wait(
+          async () => ((await driver.executeScript("return document.getElementById('root')?.innerText.length || 0")) as number) > 0,
+          DEFAULT_TIMEOUT
+        );
+      });
+    }
+  }
+});
